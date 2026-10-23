@@ -1,11 +1,16 @@
 using System.Collections;
-using System.Text.Json.Nodes;
-using Hobbyo.Messenger.Handlers;
-using Microsoft.Extensions.DependencyInjection;
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Hobbyo.Messenger.Generated;
+using Hobbyo.Messenger.Handlers;
+using Hobbyo.Messenger.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Hobbyo.Messenger.Cqrs.Sagas;
 
@@ -25,34 +30,69 @@ public interface ISagaSerializer
 /// <item>a non-public parameterless constructor is used when there is no public one,</item>
 /// <item>the runtime state of <see cref="Saga"/> itself (completion flag, recorded messages, association changes) is never stored.</item>
 /// </list>
-/// Fields and computed (get-only, non-collection) properties are not stored. Pass custom <see cref="JsonSerializerOptions"/> to change the rules.
+/// Fields and computed (get-only, non-collection) properties are not stored. The messenger's instance takes its JSON metadata from
+/// <c>o.Serialization.JsonTypeInfoResolver</c> (the <c>AddJsonContext</c> chain — list the saga types there for Native AOT; MSG015 at startup
+/// names missing ones), with the default (PascalCase) naming of stored state. Pass custom <see cref="JsonSerializerOptions"/> to change the rules.
 /// </summary>
 public sealed class SystemTextJsonSagaSerializer : ISagaSerializer
 {
     private readonly JsonSerializerOptions _options;
 
-    public SystemTextJsonSagaSerializer() : this(null) { }
+    /// <summary>Reflection-based metadata (when <see cref="JsonSerializer.IsReflectionEnabledByDefault"/>; otherwise use another constructor).</summary>
+    public SystemTextJsonSagaSerializer() : this(ReflectionResolver()) { }
 
-    public SystemTextJsonSagaSerializer(JsonSerializerOptions? options)
+    /// <param name="resolver">Where the JSON metadata of saga types comes from, e.g. <c>o.Serialization.JsonTypeInfoResolver</c>.</param>
+    public SystemTextJsonSagaSerializer(IJsonTypeInfoResolver resolver)
     {
-        _options = options ?? new JsonSerializerOptions(JsonSerializerDefaults.General)
-        {
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { SagaModifier } },
-        };
+        _options = new JsonSerializerOptions(JsonSerializerDefaults.General) { TypeInfoResolver = resolver.WithAddedModifier(SagaModifier) };
     }
 
-    public string Serialize(Saga saga) => JsonSerializer.Serialize(saga, saga.GetType(), _options);
+    /// <param name="options">Used as they are (no saga rules; without a resolver: reflection-based metadata); null = reflection-based metadata with the saga rules.</param>
+    public SystemTextJsonSagaSerializer(JsonSerializerOptions? options)
+    {
+        _options = options is null ? new JsonSerializerOptions(JsonSerializerDefaults.General) { TypeInfoResolver = ReflectionResolver().WithAddedModifier(SagaModifier) }
+            : options.TypeInfoResolver is null ? new JsonSerializerOptions(options) { TypeInfoResolver = ReflectionResolver() }
+            : options;
+    }
+
+    public string Serialize(Saga saga) => JsonSerializer.Serialize(saga, TypeInfo(saga.GetType()));
 
     public Saga Deserialize(Type sagaType, string state) =>
-        JsonSerializer.Deserialize(state, sagaType, _options) as Saga
+        JsonSerializer.Deserialize(state, TypeInfo(SagaType(sagaType))) as Saga
         ?? throw new MessengerException($"Stored state of saga '{sagaType.Name}' deserialized to null.");
+
+    // The annotation is what makes the trimmer keep the non-public constructors of saga types: Saga's own [DynamicallyAccessedMembers]
+    // is applied to the types deriving from it once a Saga-typed GetType() flows into an annotated location — Serialize does that here.
+    private JsonTypeInfo TypeInfo([DynamicallyAccessedMembers(SagaMembers)] Type sagaType)
+    {
+        try
+        {
+            return _options.GetTypeInfo(sagaType);
+        }
+        catch (NotSupportedException ex)
+        {
+            throw new MessengerException($"{DiagnosticCodes.MissingJsonTypeInfo}: No JSON metadata for saga state '{sagaType.FullName}' " +
+                                         "(reflection-based serialization is off). " + JsonTypeInfoValidator.Fix([sagaType]), ex);
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
+        Justification = "Only when JsonSerializer.IsReflectionEnabledByDefault — a feature switch the SDK turns off for trimmed and Native AOT apps " +
+                        "(they get the JSON chain of AddJsonContext instead); same pattern as JsonSerializerOptions.Default.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "See IL2026.")]
+    private static IJsonTypeInfoResolver ReflectionResolver() => JsonSerializer.IsReflectionEnabledByDefault
+        ? new DefaultJsonTypeInfoResolver()
+        : JsonTypeInfoResolver.Combine(); // resolves nothing: GetTypeInfo fails with the MSG015 hint
 
     private static void SagaModifier(JsonTypeInfo info)
     {
         if (info.Kind != JsonTypeInfoKind.Object || !typeof(Saga).IsAssignableFrom(info.Type)) return;
 
-        if (info.CreateObject is null && info.Type.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes) is { } constructor)
-            info.CreateObject = () => constructor.Invoke(null);
+        if (info.CreateObject is null && SagaType(info.Type).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes) is { } constructor)
+        {
+            var invoker = ConstructorInvoker.Create(constructor);
+            info.CreateObject = () => invoker.Invoke();
+        }
 
         for (var i = info.Properties.Count - 1; i >= 0; i--)
         {
@@ -74,9 +114,43 @@ public sealed class SystemTextJsonSagaSerializer : ISagaSerializer
         }
     }
 
+    private const DynamicallyAccessedMemberTypes SagaMembers = DynamicallyAccessedMemberTypes.NonPublicConstructors;
+
+    [UnconditionalSuppressMessage("Trimming", "IL2068:UnrecognizedReflectionPattern",
+        Justification = "Saga types only (ISagaSerializer is for Saga subclasses; the modifier checks it). Saga carries [DynamicallyAccessedMembers] " +
+                        "with NonPublicConstructors, and Serialize passes a Saga-typed GetType() to an annotated parameter, so the trimmer applies " +
+                        "the annotation to every type deriving from Saga (verified with a Native AOT probe: private constructors are kept).")]
+    [return: DynamicallyAccessedMembers(SagaMembers)]
+    private static Type SagaType(Type type) => type;
+
+    // Generic BCL collections are recognized by definition: under Native AOT the interface list of a constructed generic type only has the
+    // interfaces the app uses (a HashSet<T> populated by source-generated JSON code may not list ICollection<T>).
+    private static readonly HashSet<Type> MutableCollectionDefinitions =
+    [
+        typeof(List<>), typeof(HashSet<>), typeof(SortedSet<>), typeof(LinkedList<>), typeof(Collection<>), typeof(ObservableCollection<>),
+        typeof(Dictionary<,>), typeof(SortedDictionary<,>), typeof(SortedList<,>), typeof(ConcurrentDictionary<,>),
+        typeof(ICollection<>), typeof(IList<>), typeof(ISet<>), typeof(IDictionary<,>),
+    ];
+
     private static bool IsMutableCollection(Type type) =>
-        !type.IsArray && (typeof(IList).IsAssignableFrom(type) || typeof(IDictionary).IsAssignableFrom(type) ||
-                          type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>)));
+        IsKnownMutableCollection(type) ||
+        // a custom collection type of the app: its interfaces are kept by the generator manifest (MessengerTrimming.ModelMembers)
+        (!type.IsArray && MessengerTrimming.Preserved(type).GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>)));
+
+    /// <summary>Recognized without the interface list (Native AOT): non-generic <c>IList</c>/<c>IDictionary</c> and the generic BCL collections.</summary>
+    internal static bool IsKnownMutableCollection(Type type)
+    {
+        if (type.IsArray) return false;
+        if (typeof(IList).IsAssignableFrom(type) || typeof(IDictionary).IsAssignableFrom(type)) return true;
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && MutableCollectionDefinitions.Contains(current.GetGenericTypeDefinition()))
+                return true;
+        }
+
+        return false;
+    }
 }
 
 /// <summary>Known <see cref="ISagaStateUpcaster"/>s (scanned assemblies + DI). Replaceable.</summary>
@@ -100,14 +174,14 @@ public sealed class SagaStateUpcasterRegistry : ISagaStateUpcasterRegistry
             if (upcasting.DiscoverInScannedAssemblies) assemblies = assemblies.Concat(options.Discovery.ScannedAssemblies);
 
             var list = registered.ToList();
-            foreach (var type in assemblies.Distinct().SelectMany(LoadableTypes))
+            foreach (var type in assemblies.Distinct().SelectMany(GeneratedMessengerManifests.GetLoadableTypes))
             {
                 if (type is not { IsClass: true, IsAbstract: false, ContainsGenericParameters: false } ||
                     !typeof(ISagaStateUpcaster).IsAssignableFrom(type) ||
                     list.Any(u => u.GetType() == type))
                     continue;
 
-                list.Add((ISagaStateUpcaster)ActivatorUtilities.CreateInstance(services, type));
+                list.Add((ISagaStateUpcaster)ActivatorUtilities.CreateInstance(services, MessengerTrimming.Preserved(type)));
             }
 
             return list;
@@ -118,18 +192,6 @@ public sealed class SagaStateUpcasterRegistry : ISagaStateUpcasterRegistry
 
     public ISagaStateUpcaster? Find(Type sagaType, int fromVersion) =>
         _upcasters.Value.FirstOrDefault(u => u.SagaType == sagaType && u.FromVersion == fromVersion);
-
-    private static IEnumerable<Type> LoadableTypes(Assembly assembly)
-    {
-        try
-        {
-            return assembly.GetTypes();
-        }
-        catch (ReflectionTypeLoadException ex)
-        {
-            return ex.Types.Where(t => t is not null)!;
-        }
-    }
 }
 
 /// <summary>

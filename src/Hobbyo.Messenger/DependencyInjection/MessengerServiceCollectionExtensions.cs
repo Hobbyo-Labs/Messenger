@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Hobbyo.Messenger.Configuration;
@@ -27,7 +28,8 @@ public static class MessengerServiceCollectionExtensions
     /// Registers the Messenger. All components are registered with <c>TryAdd</c> — a custom implementation
     /// can be registered before this call, or swapped in via <see cref="MessengerBuilder.Replace{TService,TImplementation}"/>.
     /// The calling assembly is always scanned, besides the assemblies added with <c>o.Discovery.IncludeAssembly(...)</c>
-    /// (opt out with <see cref="HandlerDiscoveryOptions.ScanCallingAssembly"/> = false).
+    /// (opt out with <see cref="HandlerDiscoveryOptions.ScanCallingAssembly"/> = false). Native AOT has no calling assembly — the entry
+    /// assembly is scanned instead; add other assemblies with <c>IncludeAssembly</c>.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static MessengerBuilder AddMessenger(this IServiceCollection services, Action<MessengerOptions>? configure = null)
@@ -35,7 +37,21 @@ public static class MessengerServiceCollectionExtensions
         var options = new MessengerOptions();
         configure?.Invoke(options);
         if (options.Discovery.ScanCallingAssembly)
-            options.Discovery.IncludeAssembly(Assembly.GetCallingAssembly());
+        {
+            Assembly? calling;
+            try
+            {
+                calling = Assembly.GetCallingAssembly();
+            }
+            catch (PlatformNotSupportedException)
+            {
+                // Native AOT has no calling assembly — the entry assembly is the best guess (others via o.Discovery.IncludeAssembly)
+                calling = Assembly.GetEntryAssembly();
+            }
+
+            if (calling is not null)
+                options.Discovery.IncludeAssembly(calling);
+        }
 
         // [Generated] members: the outermost middleware, only for messages that have such members
         options.Middleware.Use<GeneratedValuesMiddleware>()
@@ -79,17 +95,19 @@ public static class MessengerServiceCollectionExtensions
         services.TryAddSingleton<IEnvelopeFactory, EnvelopeFactory>();
         services.TryAddSingleton<Ordering.IOrderingKeyResolver, Ordering.DefaultOrderingKeyResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHandlerModelValidator, Ordering.OrderingValidator>());
-        services.TryAddSingleton<Serialization.IMessageSerializer, Serialization.SystemTextJsonMessageSerializer>();
+        services.TryAddSingleton<Serialization.IMessageSerializer>(sp =>
+            new Serialization.SystemTextJsonMessageSerializer(sp.GetRequiredService<MessengerOptions>().Serialization.JsonOptions));
         services.TryAddSingleton<Serialization.IMessageSerializerSelector, Serialization.MessageSerializerSelector>();
         services.TryAddSingleton<Serialization.IEnvelopeSerializer, Serialization.EnvelopeSerializer>();
         services.TryAddSingleton<Upcasting.IMessageUpcasterRegistry, Upcasting.MessageUpcasterRegistry>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHandlerModelValidator, Upcasting.UpcastingValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHandlerModelValidator, Serialization.JsonTypeInfoValidator>());
 
         // Metadata: header propagation, trace context, custom propagators (in this order)
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IContextPropagator, HeaderPropagator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IContextPropagator, TraceContextPropagator>());
-        foreach (var propagator in options.Metadata.Propagators)
-            services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IContextPropagator), propagator));
+        foreach (var propagator in options.Metadata.PropagatorDescriptors)
+            services.TryAddEnumerable(propagator);
 
         // Runtime
         services.TryAddSingleton<MessageExecutor>();
@@ -131,7 +149,8 @@ public sealed class MessengerBuilder(IServiceCollection services, MessengerOptio
     }
 
     /// <summary>Replaces the default implementation of a component with a custom one.</summary>
-    public MessengerBuilder Replace<TService, TImplementation>(ServiceLifetime lifetime = ServiceLifetime.Singleton)
+    public MessengerBuilder Replace<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
+        ServiceLifetime lifetime = ServiceLifetime.Singleton)
         where TService : class
         where TImplementation : class, TService
     {
@@ -140,7 +159,8 @@ public sealed class MessengerBuilder(IServiceCollection services, MessengerOptio
     }
 
     /// <summary>Adds another implementation of a multi-implementation extension point (binder, return handler, observer, transport, ...).</summary>
-    public MessengerBuilder Add<TService, TImplementation>(ServiceLifetime lifetime = ServiceLifetime.Singleton)
+    public MessengerBuilder Add<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
+        ServiceLifetime lifetime = ServiceLifetime.Singleton)
         where TService : class
         where TImplementation : class, TService
     {

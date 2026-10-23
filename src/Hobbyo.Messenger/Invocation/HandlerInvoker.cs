@@ -1,5 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using Hobbyo.Messenger.Generated;
 
 namespace Hobbyo.Messenger.Invocation;
 
@@ -11,8 +14,8 @@ public interface IHandlerInvoker
 }
 
 /// <summary>
-/// Creates invokers for handlers. The default implementation uses reflection + compiled expression trees;
-/// a source generator will replace it in the future.
+/// Creates invokers for handlers. The default implementation calls the method through the source generator's typed call
+/// (<see cref="GeneratedMessengerManifests"/>) and falls back to compiled expression trees (or plain reflection without dynamic code).
 /// </summary>
 public interface IHandlerInvokerFactory
 {
@@ -67,22 +70,41 @@ public sealed class ReflectionHandlerInvokerFactory(
         if (context.Diagnostics.Errors.Count != errorsBefore)
             return null;
 
-        return new ReflectionHandlerInvoker(
-            target,
-            bindings,
-            MethodCompiler.CompileCall(handler.Method),
-            MethodCompiler.CompileUnwrap(handler.Method.ReturnType),
-            _returnValueHandlers);
+        return new ReflectionHandlerInvoker(target, bindings, CreateCall(handler, context.Diagnostics), _returnValueHandlers);
+    }
+
+    /// <summary>Whether the process can generate code; tests override it to exercise the Native AOT path (MSG014).</summary>
+    internal bool IsDynamicCodeSupported { get; init; } = RuntimeFeature.IsDynamicCodeSupported;
+
+    private GeneratedHandlerCall CreateCall(HandlerDescriptor handler, Handlers.DiagnosticBag diagnostics)
+    {
+        if (GeneratedMessengerManifests.TryGetCall(handler.Method, out var generated))
+            return generated;
+
+        if (IsDynamicCodeSupported && RuntimeFeature.IsDynamicCodeSupported)
+        {
+            var call = MethodCompiler.CompileCall(handler.Method);
+            var unwrap = MethodCompiler.CompileUnwrap(handler.Method.ReturnType);
+            return (instance, arguments) => unwrap(call(instance, arguments));
+        }
+
+        diagnostics.Warning(Handlers.DiagnosticCodes.MissingGeneratedCall,
+            $"Handler {handler} has no generated call (source generator off in '{handler.Method.DeclaringType?.Assembly.GetName().Name}', " +
+            "or a method shape it skips: generic, by-ref/ref struct parameters, a non-public nested type) and the process cannot generate code — " +
+            "it is invoked through reflection.");
+        return MethodCompiler.CreateReflectionCall(handler.Method);
     }
 }
 
 internal sealed class ReflectionHandlerInvoker(
     TargetBinding? target,
     ParameterBinding[] parameters,
-    Func<object?, object?[], object?> call,
-    Func<object?, ValueTask<object?>> unwrap,
+    GeneratedHandlerCall call,
     IReadOnlyList<IReturnValueHandler> returnValueHandlers) : IHandlerInvoker
 {
+    /// <summary>The call used (generated, compiled or reflection) — for tests.</summary>
+    internal GeneratedHandlerCall Call => call;
+
     public async ValueTask<object?> InvokeAsync(IMessageContext context)
     {
         var instance = target is null ? null : await target(context);
@@ -91,7 +113,7 @@ internal sealed class ReflectionHandlerInvoker(
         for (var i = 0; i < parameters.Length; i++)
             arguments[i] = await parameters[i](context);
 
-        var value = await unwrap(call(instance, arguments));
+        var value = await call(instance, arguments);
 
         var returnContext = new ReturnValueContext(context, returnValueHandlers);
         if (value is null && context.ExpectedResultType is not null)
@@ -109,6 +131,7 @@ internal sealed class ReflectionHandlerInvoker(
 
 internal static class MethodCompiler
 {
+    [RequiresDynamicCode("Compiles an expression tree.")]
     public static Func<object?, object?[], object?> CompileCall(MethodInfo method)
     {
         var instance = Expression.Parameter(typeof(object), "instance");
@@ -130,6 +153,7 @@ internal static class MethodCompiler
         return Expression.Lambda<Func<object?, object?[], object?>>(body, instance, args).Compile();
     }
 
+    [RequiresDynamicCode("Instantiates a generic method for the awaited result type.")]
     public static Func<object?, ValueTask<object?>> CompileUnwrap(Type returnType)
     {
         if (returnType == typeof(Task)) return AwaitTask;
@@ -153,6 +177,47 @@ internal static class MethodCompiler
 
         return static value => ValueTask.FromResult(value);
     }
+
+    /// <summary>Without dynamic code (Native AOT, no generated call): <see cref="MethodBase.Invoke(object?, object?[])"/> and the result read by reflection.</summary>
+    public static GeneratedHandlerCall CreateReflectionCall(MethodInfo method)
+    {
+        var returnType = method.ReturnType;
+        var isGeneric = returnType.IsGenericType;
+        var definition = isGeneric ? returnType.GetGenericTypeDefinition() : null;
+
+        return async (instance, arguments) =>
+        {
+            object? value;
+            try
+            {
+                value = method.Invoke(instance, arguments);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException);
+                throw;
+            }
+
+            if (returnType == typeof(Task)) { await (Task)value!; return null; }
+            if (returnType == typeof(ValueTask)) { await (ValueTask)value!; return null; }
+            if (definition == typeof(ValueTask<>)) value = AsTask(value!);
+            else if (definition != typeof(Task<>)) return value;
+
+            var task = (Task)value!;
+            await task;
+            return ResultOf(task);
+        };
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075:UnrecognizedReflectionPattern",
+        Justification = "Fallback without dynamic code and without a generated call (reported as MSG014); best effort.")]
+    private static object AsTask(object valueTask) =>
+        valueTask.GetType().GetMethod(nameof(ValueTask<object>.AsTask), Type.EmptyTypes)!.Invoke(valueTask, null)!;
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075:UnrecognizedReflectionPattern",
+        Justification = "Fallback without dynamic code and without a generated call (reported as MSG014); best effort.")]
+    private static object? ResultOf(Task task) =>
+        task.GetType().GetProperty(nameof(Task<object>.Result))!.GetValue(task);
 
     private static async ValueTask<object?> AwaitTask(object? value)
     {

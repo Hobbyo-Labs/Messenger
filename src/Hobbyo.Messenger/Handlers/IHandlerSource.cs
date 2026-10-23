@@ -100,20 +100,37 @@ public static class DiagnosticCodes
 
     /// <summary>A handler is assigned to a local queue whose name is not a valid queue name (<see cref="Configuration.LocalTransportOptions"/>).</summary>
     public const string InvalidQueueName = "MSG013";
+
+    /// <summary>
+    /// The process cannot generate code (Native AOT) and a handler method has no call from the source generator, so it is invoked through
+    /// reflection (slower, may break when trimmed). Turn the generator on (<c>HobbyoMessengerSourceGenerator</c>) in the handler's project.
+    /// </summary>
+    public const string MissingGeneratedCall = "MSG014";
+
+    /// <summary>
+    /// Reflection-based JSON is off (trimmed / Native AOT app, or <c>o.Serialization.JsonReflectionFallback = false</c>) and a message or saga-state
+    /// type that is serialized has no JSON metadata in the chain — add it to a <c>JsonSerializerContext</c> registered with <c>o.Serialization.AddJsonContext(...)</c>.
+    /// </summary>
+    public const string MissingJsonTypeInfo = "MSG015";
 }
 
 internal static class TypeScanning
 {
-    public static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
+    /// <summary>The generated manifest's types when the assembly has one, otherwise <see cref="Assembly.GetTypes"/>.</summary>
+    public static IEnumerable<Type> GetLoadableTypes(Assembly assembly) => Generated.GeneratedMessengerManifests.GetLoadableTypes(assembly);
+
+    /// <summary>
+    /// MSG014 for scanned assemblies without a generated manifest in a process without dynamic code (Native AOT): their types come from
+    /// <see cref="Assembly.GetTypes"/> and the trimmer may have removed handler methods, constructors and members nothing else references.
+    /// </summary>
+    public static void ReportMissingManifests(IEnumerable<Assembly> assemblies, DiagnosticBag diagnostics, bool isDynamicCodeSupported)
     {
-        try
-        {
-            return assembly.GetTypes();
-        }
-        catch (ReflectionTypeLoadException ex)
-        {
-            return ex.Types.Where(t => t is not null)!;
-        }
+        if (isDynamicCodeSupported) return;
+
+        foreach (var assembly in assemblies.Distinct().Where(a => !Generated.GeneratedMessengerManifests.HasManifest(a)))
+            diagnostics.Warning(DiagnosticCodes.MissingGeneratedCall,
+                $"Assembly '{assembly.GetName().Name}' has no generated manifest (source generator off) and the app is trimmed/Native AOT — " +
+                "handlers, messages and their members nothing else references may have been removed. Turn HobbyoMessengerSourceGenerator on in that project.");
     }
 
     public static bool IsConcreteOrStatic(Type type) =>

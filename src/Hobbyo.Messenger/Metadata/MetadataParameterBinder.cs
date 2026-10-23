@@ -14,7 +14,7 @@ public sealed class MetadataParameterBinder : IParameterBinder
         var attribute = parameter.GetCustomAttribute<FromMetadataAttribute>();
         if (attribute is null) return null;
 
-        var type = parameter.ParameterType;
+        var type = MessengerTrimming.Preserved(parameter.ParameterType);
         if (string.IsNullOrWhiteSpace(attribute.Name))
         {
             context.Diagnostics.Error(DiagnosticCodes.InvalidMetadataParameter,
@@ -31,7 +31,7 @@ public sealed class MetadataParameterBinder : IParameterBinder
         }
 
         var name = attribute.Name;
-        var optional = parameter.HasDefaultValue || !type.IsValueType && IsNullableReference(parameter) || Nullable.GetUnderlyingType(type) is not null;
+        var optional = parameter.HasDefaultValue || !type.IsValueType && IsNullableReference(handler, parameter, context) || Nullable.GetUnderlyingType(type) is not null;
         var fallback = parameter.HasDefaultValue && parameter.DefaultValue is not null
             ? parameter.DefaultValue
             : type.IsValueType && Nullable.GetUnderlyingType(type) is null ? Activator.CreateInstance(type) : null;
@@ -47,6 +47,19 @@ public sealed class MetadataParameterBinder : IParameterBinder
         };
     }
 
-    private static bool IsNullableReference(ParameterInfo parameter) =>
-        new NullabilityInfoContext().Create(parameter).ReadState == NullabilityState.Nullable;
+    private static bool IsNullableReference(HandlerDescriptor handler, ParameterInfo parameter, BindingContext context)
+    {
+        try
+        {
+            return new NullabilityInfoContext().Create(parameter).ReadState == NullabilityState.Nullable;
+        }
+        catch (InvalidOperationException)
+        {
+            // trimmed / Native AOT apps drop the nullability attributes unless <NullabilityInfoContextSupport>true</NullabilityInfoContextSupport>
+            context.Diagnostics.Warning(DiagnosticCodes.InvalidMetadataParameter,
+                $"Parameter '{parameter.Name}' of handler {handler}: nullability cannot be read (NullabilityInfoContextSupport is off), so the header is " +
+                "required. Give the parameter a default value (= null) to make it optional, or set <NullabilityInfoContextSupport>true</NullabilityInfoContextSupport>.");
+            return false;
+        }
+    }
 }

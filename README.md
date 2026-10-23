@@ -113,6 +113,19 @@ o.Identities.StripMessageSuffixes("Command", "Query").StripHandlerSuffixes("Hand
 
 **Extension points.** All services are registered with `TryAdd`; swap any of them with `builder.Replace<TService, TImpl>()` or add one more with `builder.Add<TService, TImpl>()` — handler sources, binders, return value handlers, router, transports, outbox, scheduler, error policy, entity access, event collector/dispatcher, … Full table in [docs/design.md §10](docs/design.md#10-packages-and-extensibility).
 
+**Source generator & Native AOT.** The `Hobbyo.Messenger` package ships a source generator (on by default, nothing extra to install) that emits, per assembly, the list of types discovery scans and a typed call for every method named like a handler — no `Assembly.GetTypes()`, no expression trees, nothing for the trimmer to lose. Discovery itself stays at runtime, so all options keep working; methods it cannot call fall back to reflection (under Native AOT reported as `MSG014`). It also reports `MSG001`/`MSG003`/`MSG010` in the IDE. Turn it off with `<HobbyoMessengerSourceGenerator>false</HobbyoMessengerSourceGenerator>`; add handler method names you configured at runtime with `<HobbyoMessengerHandlerMethodNames>Process;Apply</HobbyoMessengerHandlerMethodNames>`. Details in [docs/design.md §9b](docs/design.md#9b-source-generator--native-aot).
+
+**JSON under Native AOT.** Reflection-based JSON is off in a native app, so declare one `JsonSerializerContext` with the messages that are stored or transported (all versions), saga states of the JSON saga store and JSON metadata values, and register it — the payloads stay byte-for-byte the same as with reflection:
+
+```csharp
+[JsonSerializable(typeof(OrderPlaced))] [JsonSerializable(typeof(OrderSaga))]
+internal partial class AppJson : JsonSerializerContext;
+
+builder.Services.AddMessenger(o => o.Serialization.AddJsonContext(AppJson.Default));
+```
+
+A type the contexts miss fails at startup with `MSG015`, naming the `[JsonSerializable]` line to add; `o.Serialization.JsonReflectionFallback = false` gives the same check in a regular (JIT) test. `examples/Hobbyo.Messenger.Examples.Aot` (core + CQRS) publishes with `dotnet publish -c Release` without trim/AOT warnings; the NATS transport works natively too, the EF Core durable outbox not yet (see [design §9b](docs/design.md#9b-source-generator--native-aot)).
+
 ## Examples
 
 The first three are runnable console apps with narrated output (SQLite in-memory — the EF InMemory provider ignores transactions, so it could not show a real rollback). The fourth runs two services over NATS with Postgres in docker compose.
@@ -121,6 +134,7 @@ The first three are runnable console apps with narrated output (SQLite in-memory
 dotnet run --project examples/Hobbyo.Messenger.Examples.Basic      # core only: invoke, fan-out, middleware, retries + dead letters, keyed scheduling, startup validation
 dotnet run --project examples/Hobbyo.Messenger.Examples.UseCases   # the same shop as Sagas, as ONE use case in ONE transaction: rollback instead of compensations
 dotnet run --project examples/Hobbyo.Messenger.Examples.Sagas      # async CQRS: order saga with compensations, timeouts, dead letters, fan-in, saga storage migration
+dotnet publish examples/Hobbyo.Messenger.Examples.Aot -c Release   # core + CQRS as a Native AOT binary that checks itself (bin/Release/net10.0/<rid>/publish/)
 ```
 
 ```bash
@@ -140,6 +154,7 @@ docker compose down -v
 ```bash
 dotnet build Hobbyo.Messenger.slnx
 dotnet test Hobbyo.Messenger.slnx
+dotnet test Hobbyo.Messenger.slnx -p:HobbyoMessengerSourceGenerator=false   # the same suites on the reflection fallback
 ```
 
 ## Roadmap
@@ -153,7 +168,7 @@ dotnet test Hobbyo.Messenger.slnx
 - ✅ Ordering by key (`[OrderedBy]`): local queues, durable outbox, NATS partitions; `TransportCapabilities`
 - ✅ Message versioning: typed + JSON upcasters (chain validated at startup), saga state versions, required identities, pluggable serialization formats per content type
 - ✅ Stable identities for messages, handlers and sagas (attributes or namespace conventions), renames (`o.Identities.Renamed`) incl. NATS consumer takeover, identity snapshot tests
-- 📋 Source generator for handler invokers (compile-time diagnostics, AOT)
+- ✅ Source generator (types + typed handler calls, IDE diagnostics; on by default, reflection fallback) and Native AOT
 - 📋 Migration of the hobbyo backend, HTTP endpoints
 
 See [docs/design.md](docs/design.md) for the full design.

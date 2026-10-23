@@ -77,10 +77,14 @@ internal static class OrderingMembers
 {
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.Instance;
 
-    public static Func<object, object?>? Find(Type type, string member) =>
-        type.GetProperty(member, Flags) is { } property ? property.GetValue
-        : type.GetField(member, Flags) is { } field ? field.GetValue
-        : null;
+    /// <summary>The getter of a public property or field (plain reflection — no runtime code generation).</summary>
+    public static Func<object, object?>? Find(Type messageType, string member)
+    {
+        var type = MessengerTrimming.Preserved(messageType);
+        return type.GetProperty(member, Flags) is { } property ? property.GetValue
+            : type.GetField(member, Flags) is { } field ? field.GetValue
+            : null;
+    }
 }
 
 /// <summary>Stable partition of a key (FNV-1a over UTF-8) — the same in every process, unlike <see cref="string.GetHashCode()"/>.</summary>

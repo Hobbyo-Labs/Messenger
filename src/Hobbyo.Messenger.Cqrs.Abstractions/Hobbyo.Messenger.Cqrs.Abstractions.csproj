@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- trim/AOT analyzers on every build (warnings are errors) -->
+    <IsAotCompatible>true</IsAotCompatible>
     <RootNamespace>Hobbyo.Messenger.Cqrs</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using Hobbyo.Messenger.Cqrs.Entities;
+using Hobbyo.Messenger.Generated;
 using Hobbyo.Messenger.Handlers;
 using Hobbyo.Messenger.Invocation;
 using Microsoft.Extensions.DependencyInjection;
@@ -153,10 +155,13 @@ public sealed class SagaTargetBinder(
         };
     }
 
-    private static Func<object, object?>? MemberGetter(Type type, string name) =>
-        type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance) is { } property ? property.GetValue
-        : type.GetField(name, BindingFlags.Public | BindingFlags.Instance) is { } field ? field.GetValue
-        : null;
+    private static Func<object, object?>? MemberGetter(Type messageType, string name)
+    {
+        var type = MessengerTrimming.Preserved(messageType);
+        return type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance) is { } property ? property.GetValue
+            : type.GetField(name, BindingFlags.Public | BindingFlags.Instance) is { } field ? field.GetValue
+            : null;
+    }
 
     private static string SagaBaseName(Type type) =>
         type.Name.EndsWith("Saga", StringComparison.Ordinal) && type.Name.Length > 4 ? type.Name[..^4] : type.Name;
@@ -362,7 +367,26 @@ public sealed class SagaMiddleware(
 
         var notFound = (MethodInfo)method;
         var arguments = notFound.GetParameters().Select((p, i) => i == 0 ? context.Message : Resolve(context, p.ParameterType)).ToArray();
-        switch (notFound.Invoke(null, arguments))
+        // the typed call from the source generator; reflection when the assembly has no manifest
+        if (GeneratedMessengerManifests.TryGetCall(notFound, out var call))
+        {
+            await call(null, arguments);
+            return;
+        }
+
+        object? result;
+        try
+        {
+            result = notFound.Invoke(null, arguments);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            // as thrown by the method — like the generated call and any other handler
+            ExceptionDispatchInfo.Throw(ex.InnerException);
+            throw;
+        }
+
+        switch (result)
         {
             case Task task: await task; break;
             case ValueTask valueTask: await valueTask; break;
@@ -397,7 +421,7 @@ internal static class SagaIds
     public static string Format(object saga)
     {
         var property = IdProperties.GetOrAdd(saga.GetType(), type =>
-            type.GetProperty("Id", BindingFlags.Public | BindingFlags.Instance)
+            MessengerTrimming.Preserved(type).GetProperty("Id", BindingFlags.Public | BindingFlags.Instance)
             ?? throw new MessengerException($"Saga '{type.Name}' has no public 'Id' property."));
 
         return SagaAssociation.FormatValue(property.GetValue(saga)
@@ -410,7 +434,7 @@ internal static class SagaIds
         if (converter.CreateConverter(typeof(string), idType) is { } direct)
             return value => direct(value);
 
-        var inner = idType.GetProperty("Value", BindingFlags.Public | BindingFlags.Instance)?.PropertyType;
+        var inner = MessengerTrimming.Preserved(idType).GetProperty("Value", BindingFlags.Public | BindingFlags.Instance)?.PropertyType;
         if (inner is null || inner == typeof(string)) return null;
 
         var toInner = converter.CreateConverter(typeof(string), inner);

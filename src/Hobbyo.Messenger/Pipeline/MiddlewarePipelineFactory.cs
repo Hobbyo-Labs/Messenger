@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Hobbyo.Messenger.Configuration;
 using Hobbyo.Messenger.Handlers;
@@ -35,7 +36,7 @@ public sealed class MiddlewarePipelineFactory(MessengerOptions options) : IMiddl
         foreach (var type in middlewareTypes.Where(IsMiddleware).Reverse())
         {
             var next = pipeline;
-            var factory = ActivatorUtilities.CreateFactory(type, Type.EmptyTypes);
+            var factory = CreateFactory(type);
             pipeline = ctx =>
             {
                 var middleware = (IMessageMiddleware)(ctx.Services.GetService(type) ?? factory(ctx.Services, null));
@@ -45,6 +46,11 @@ public sealed class MiddlewarePipelineFactory(MessengerOptions options) : IMiddl
 
         return pipeline;
     }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2067",
+        Justification = "Middleware types come only from MiddlewareOptions.Use<T>()/Use(Type) and [UseMiddleware(typeof(T))]; both carry " +
+                        "[DynamicallyAccessedMembers(PublicConstructors)], so the constructors are kept — the types lose the annotation in the list above.")]
+    private static ObjectFactory CreateFactory(Type type) => ActivatorUtilities.CreateFactory(type, Type.EmptyTypes);
 
     private static bool IsMiddleware(Type type) =>
         typeof(IMessageMiddleware).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false };

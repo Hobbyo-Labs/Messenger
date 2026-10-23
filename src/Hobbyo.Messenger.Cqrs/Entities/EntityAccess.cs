@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using Hobbyo.Messenger.Handlers;
 using Hobbyo.Messenger.Invocation;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,59 +24,126 @@ public interface IEntityAccess
     ValueTask RemoveAsync(IServiceProvider services, object entity, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// <see cref="IEntityLoader{TEntity,TId}"/> / <see cref="IEntityStore{TEntity}"/> from DI. Entities declared with
+/// <see cref="CqrsOptions.Entity{TEntity,TId}"/> go through a typed accessor; others through one made for the runtime types — which needs
+/// dynamic code, so under Native AOT every loaded or stored entity must be declared (the startup check names the missing declaration).
+/// </summary>
 public sealed class DependencyInjectionEntityAccess : IEntityAccess
 {
-    private delegate ValueTask<object?> LoadDelegate(IServiceProvider services, object id, CancellationToken cancellationToken);
-    private delegate ValueTask StoreDelegate(IServiceProvider services, object entity, CancellationToken cancellationToken);
+    private readonly IReadOnlyDictionary<Type, EntityAccessor> _declared;
+    private readonly bool _dynamicCode;
+    private readonly ConcurrentDictionary<(Type, Type?), EntityAccessor?> _accessors = new();
 
-    private readonly ConcurrentDictionary<(Type, Type), LoadDelegate> _loaders = new();
-    private readonly ConcurrentDictionary<Type, (StoreDelegate Add, StoreDelegate Update, StoreDelegate Remove)> _stores = new();
+    /// <summary>Without declared entities (every entity through an accessor made at runtime; JIT only).</summary>
+    public DependencyInjectionEntityAccess() : this(null, RuntimeFeature.IsDynamicCodeSupported) { }
+
+    public DependencyInjectionEntityAccess(CqrsOptions options) : this(options, RuntimeFeature.IsDynamicCodeSupported) { }
+
+    /// <param name="dynamicCode">False simulates Native AOT (tests): only declared entities are accessible.</param>
+    internal DependencyInjectionEntityAccess(CqrsOptions? options, bool dynamicCode)
+    {
+        _declared = options?.EntityAccessors ?? new Dictionary<Type, EntityAccessor>();
+        _dynamicCode = dynamicCode;
+    }
 
     public string? ValidateLoader(Type entityType, Type idType, IServiceProviderIsService isService)
     {
-        var loader = typeof(IEntityLoader<,>).MakeGenericType(entityType, idType);
-        return isService.IsService(loader) ? null : $"No {Format(loader)} is registered.";
+        if (Accessor(entityType, idType) is not { } accessor)
+            return $"{entityType.Name} is not declared — without dynamic code (Native AOT) add o.Entity<{entityType.Name}, {Format(idType)}>() to AddCqrs.";
+
+        return isService.IsService(accessor.LoaderType!) ? null : $"No {Format(accessor.LoaderType!)} is registered.";
     }
 
     public ValueTask<object?> LoadAsync(IServiceProvider services, Type entityType, Type idType, object id, CancellationToken cancellationToken) =>
-        _loaders.GetOrAdd((entityType, idType), key => Generic<LoadDelegate>(nameof(Load), key.Item1, key.Item2))(services, id, cancellationToken);
+        Required(entityType, idType).LoadAsync(services, id, cancellationToken);
 
     public ValueTask AddAsync(IServiceProvider services, object entity, CancellationToken cancellationToken) =>
-        Store(entity.GetType()).Add(services, entity, cancellationToken);
+        Required(entity.GetType(), null).AddAsync(services, entity, cancellationToken);
 
     public ValueTask UpdateAsync(IServiceProvider services, object entity, CancellationToken cancellationToken) =>
-        Store(entity.GetType()).Update(services, entity, cancellationToken);
+        Required(entity.GetType(), null).UpdateAsync(services, entity, cancellationToken);
 
     public ValueTask RemoveAsync(IServiceProvider services, object entity, CancellationToken cancellationToken) =>
-        Store(entity.GetType()).Remove(services, entity, cancellationToken);
+        Required(entity.GetType(), null).RemoveAsync(services, entity, cancellationToken);
 
-    private (StoreDelegate Add, StoreDelegate Update, StoreDelegate Remove) Store(Type entityType) => _stores.GetOrAdd(entityType, type =>
-        (Generic<StoreDelegate>(nameof(Add), type), Generic<StoreDelegate>(nameof(Update), type), Generic<StoreDelegate>(nameof(Remove), type)));
+    private EntityAccessor Required(Type entityType, Type? idType) => Accessor(entityType, idType)
+        ?? throw new MessengerException($"{entityType.Name} is not declared — without dynamic code (Native AOT) add " +
+                                        $"o.Entity<{entityType.Name}, {(idType is null ? "TId" : Format(idType))}>() to AddCqrs.");
 
-    private static async ValueTask<object?> Load<TEntity, TId>(IServiceProvider services, object id, CancellationToken ct) where TEntity : class =>
-        await services.GetRequiredService<IEntityLoader<TEntity, TId>>().FindAsync((TId)id, ct);
+    /// <param name="idType">Null = only storing is needed (any declared id type will do).</param>
+    private EntityAccessor? Accessor(Type entityType, Type? idType)
+    {
+        if (_declared.TryGetValue(entityType, out var declared) && (idType is null || declared.IdType == idType))
+            return declared;
 
-    private static ValueTask Add<TEntity>(IServiceProvider services, object entity, CancellationToken ct) where TEntity : class =>
-        services.GetService<IEntityStore<TEntity>>() is { } store
-            ? store.AddAsync((TEntity)entity, ct)
-            : throw new MessengerException($"Handler returned a new {typeof(TEntity).Name}, but no {Format(typeof(IEntityStore<TEntity>))} is registered.");
+        return _accessors.GetOrAdd((entityType, idType), key =>
+        {
+            if (!RuntimeFeature.IsDynamicCodeSupported || !_dynamicCode)
+                return null;
 
-    private static ValueTask Update<TEntity>(IServiceProvider services, object entity, CancellationToken ct) where TEntity : class =>
-        services.GetService<IEntityStore<TEntity>>()?.UpdateAsync((TEntity)entity, ct) ?? ValueTask.CompletedTask;
-
-    private static ValueTask Remove<TEntity>(IServiceProvider services, object entity, CancellationToken ct) where TEntity : class =>
-        services.GetService<IEntityStore<TEntity>>() is { } store
-            ? store.RemoveAsync((TEntity)entity, ct)
-            : throw new MessengerException($"Cannot remove {typeof(TEntity).Name}: no {Format(typeof(IEntityStore<TEntity>))} is registered.");
-
-    private static TDelegate Generic<TDelegate>(string method, params Type[] typeArguments) where TDelegate : Delegate =>
-        typeof(DependencyInjectionEntityAccess).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(typeArguments)
-            .CreateDelegate<TDelegate>();
+            var type = key.Item2 is null
+                ? typeof(EntityAccessor<>).MakeGenericType(key.Item1)
+                : typeof(EntityAccessor<,>).MakeGenericType(key.Item1, key.Item2);
+            return (EntityAccessor)Activator.CreateInstance(type)!;
+        });
+    }
 
     internal static string Format(Type type) => type.IsGenericType
         ? $"{type.Name[..type.Name.IndexOf('`')]}<{string.Join(", ", type.GetGenericArguments().Select(Format))}>"
         : type.Name;
+}
+
+/// <summary>Typed access to an entity's <see cref="IEntityStore{TEntity}"/> (and <see cref="IEntityLoader{TEntity,TId}"/>) in DI.</summary>
+internal class EntityAccessor<TEntity> : EntityAccessor where TEntity : class
+{
+    public override Type? IdType => null;
+
+    public override Type? LoaderType => null;
+
+    public override ValueTask<object?> LoadAsync(IServiceProvider services, object id, CancellationToken ct) =>
+        throw new InvalidOperationException($"No id type known for {typeof(TEntity).Name}.");
+
+    public override ValueTask AddAsync(IServiceProvider services, object entity, CancellationToken ct) =>
+        services.GetService<IEntityStore<TEntity>>() is { } store
+            ? store.AddAsync((TEntity)entity, ct)
+            : throw new MessengerException($"Handler returned a new {typeof(TEntity).Name}, but no " +
+                                           $"{DependencyInjectionEntityAccess.Format(typeof(IEntityStore<TEntity>))} is registered.");
+
+    public override ValueTask UpdateAsync(IServiceProvider services, object entity, CancellationToken ct) =>
+        services.GetService<IEntityStore<TEntity>>()?.UpdateAsync((TEntity)entity, ct) ?? ValueTask.CompletedTask;
+
+    public override ValueTask RemoveAsync(IServiceProvider services, object entity, CancellationToken ct) =>
+        services.GetService<IEntityStore<TEntity>>() is { } store
+            ? store.RemoveAsync((TEntity)entity, ct)
+            : throw new MessengerException($"Cannot remove {typeof(TEntity).Name}: no " +
+                                           $"{DependencyInjectionEntityAccess.Format(typeof(IEntityStore<TEntity>))} is registered.");
+}
+
+internal sealed class EntityAccessor<TEntity, TId> : EntityAccessor<TEntity> where TEntity : class
+{
+    public override Type IdType => typeof(TId);
+
+    public override Type LoaderType => typeof(IEntityLoader<TEntity, TId>);
+
+    public override async ValueTask<object?> LoadAsync(IServiceProvider services, object id, CancellationToken ct) =>
+        await services.GetRequiredService<IEntityLoader<TEntity, TId>>().FindAsync((TId)id, ct);
+}
+
+/// <summary>Non-generic face of <see cref="EntityAccessor{TEntity,TId}"/>.</summary>
+internal abstract class EntityAccessor
+{
+    public abstract Type? IdType { get; }
+
+    public abstract Type? LoaderType { get; }
+
+    public abstract ValueTask<object?> LoadAsync(IServiceProvider services, object id, CancellationToken ct);
+
+    public abstract ValueTask AddAsync(IServiceProvider services, object entity, CancellationToken ct);
+
+    public abstract ValueTask UpdateAsync(IServiceProvider services, object entity, CancellationToken ct);
+
+    public abstract ValueTask RemoveAsync(IServiceProvider services, object entity, CancellationToken ct);
 }
 
 /// <summary>Scoped record of entities the messenger loaded or created in this scope (for collecting domain events).</summary>

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Hobbyo.Messenger.Cqrs;
 
@@ -6,7 +7,7 @@ namespace Hobbyo.Messenger.Cqrs;
 /// Base class for entities: identity by <see cref="Id"/>. Two entities are equal when they have the same runtime type and id;
 /// transient entities (id still <c>default</c>) are equal only to themselves.
 /// </summary>
-public abstract class Entity<TId> : IEquatable<Entity<TId>>
+public abstract class Entity<[DynamicallyAccessedMembers(CqrsMembers.Id)] TId> : IEquatable<Entity<TId>>
     where TId : notnull
 {
     /// <summary>Identity. The setter is protected so that EF Core can map it and <c>Apply</c> can set it from a creation event.</summary>
@@ -51,7 +52,7 @@ public abstract class Entity<TId> : IEquatable<Entity<TId>>
 /// <typeparam name="TId">Id type.</typeparam>
 /// <typeparam name="TEvent">Common base of this aggregate's events (e.g. <c>abstract record MeetupEvent</c>), so that
 /// <see cref="Apply"/> can be an exhaustive <c>switch</c>. Use <see cref="Aggregate{TId}"/> for untyped events.</typeparam>
-public abstract class Aggregate<TId, TEvent> : Entity<TId>, IHasDomainEvents
+public abstract class Aggregate<[DynamicallyAccessedMembers(CqrsMembers.Id)] TId, TEvent> : Entity<TId>, IHasDomainEvents
     where TId : notnull
     where TEvent : class
 {
@@ -93,5 +94,5 @@ public abstract class Aggregate<TId, TEvent> : Entity<TId>, IHasDomainEvents
 }
 
 /// <summary><see cref="Aggregate{TId, TEvent}"/> with untyped events.</summary>
-public abstract class Aggregate<TId> : Aggregate<TId, object>
+public abstract class Aggregate<[DynamicallyAccessedMembers(CqrsMembers.Id)] TId> : Aggregate<TId, object>
     where TId : notnull;

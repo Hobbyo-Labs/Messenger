@@ -1,4 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- trim/AOT analyzers on every build (warnings are errors) -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hobbyo.Messenger.Cqrs.Tests" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
     <ProjectReference Include="../Hobbyo.Messenger.Cqrs.Abstractions/Hobbyo.Messenger.Cqrs.Abstractions.csproj" />

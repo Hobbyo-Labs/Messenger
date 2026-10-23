@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Hobbyo.Messenger.Configuration;
+using Hobbyo.Messenger.Handlers;
 using Hobbyo.Messenger.Upcasting;
 
 namespace Hobbyo.Messenger.Serialization;
@@ -60,16 +62,57 @@ public interface IMessageSerializer
     object Deserialize(ReadOnlyMemory<byte> body, Type type);
 }
 
+/// <summary>
+/// System.Text.Json payloads. The messenger's default instance uses <see cref="SerializationOptions.JsonOptions"/> (web defaults + the
+/// <c>AddJsonContext</c> chain). Without <paramref name="options"/>: web defaults with the reflection resolver when reflection is enabled.
+/// Type metadata always comes from the options' resolver (<see cref="JsonSerializerOptions.GetTypeInfo"/>), never from reflection directly.
+/// </summary>
 public sealed class SystemTextJsonMessageSerializer(JsonSerializerOptions? options = null) : IMessageSerializer
 {
-    private readonly JsonSerializerOptions _options = options ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    private readonly JsonSerializerOptions _options = options ?? DefaultOptions();
 
     public string ContentType => "application/json";
 
-    public byte[] Serialize(object message, Type type) => JsonSerializer.SerializeToUtf8Bytes(message, type, _options);
+    public JsonSerializerOptions Options => _options;
+
+    public byte[] Serialize(object message, Type type) => JsonSerializer.SerializeToUtf8Bytes(message, TypeInfo(type));
 
     public object Deserialize(ReadOnlyMemory<byte> body, Type type) =>
-        JsonSerializer.Deserialize(body.Span, type, _options) ?? throw new MessengerException($"Payload of '{type.FullName}' deserialized to null.");
+        JsonSerializer.Deserialize(body.Span, TypeInfo(type)) ?? throw new MessengerException($"Payload of '{type.FullName}' deserialized to null.");
+
+    /// <summary>Whether the options' resolver has metadata for the type (startup check MSG015).</summary>
+    public bool CanSerialize(Type type)
+    {
+        try
+        {
+            return _options.TryGetTypeInfo(type, out _);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private JsonTypeInfo TypeInfo(Type type)
+    {
+        try
+        {
+            return _options.GetTypeInfo(type);
+        }
+        catch (NotSupportedException ex)
+        {
+            throw new MessengerException($"{DiagnosticCodes.MissingJsonTypeInfo}: No JSON metadata for '{type.FullName}' (reflection-based serialization is off). " +
+                                         JsonTypeInfoValidator.Fix([type]), ex);
+        }
+    }
+
+    private static JsonSerializerOptions DefaultOptions()
+    {
+        IJsonTypeInfoResolver resolver = JsonSerializer.IsReflectionEnabledByDefault
+            ? SerializationOptions.ReflectionResolver()
+            : JsonTypeInfoResolver.Combine();
+        return new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = resolver };
+    }
 }
 
 /// <summary>Picks the serializer for writing a message and for reading a payload by its content type.</summary>

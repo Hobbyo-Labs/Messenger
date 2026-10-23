@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Linq.Expressions;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Hobbyo.Messenger.Configuration;
 using Hobbyo.Messenger.Handlers;
@@ -10,7 +10,10 @@ namespace Hobbyo.Messenger.GeneratedValues;
 /// <param name="Set">Null when the member is not writable (reported by validation as MSG007).</param>
 public sealed record GeneratedMember(string Name, Type Type, Func<object, object?> Get, Action<object, object?>? Set);
 
-/// <summary>The <c>[Generated]</c> members of one message type (cached, with compiled getters/setters).</summary>
+/// <summary>
+/// The <c>[Generated]</c> members of one message type (cached). Members are read and written through reflection — values are generated
+/// once per entry-point message, and plain reflection needs no runtime code generation (Native AOT).
+/// </summary>
 public sealed class GeneratedMessageModel
 {
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.Instance;
@@ -27,7 +30,8 @@ public sealed class GeneratedMessageModel
 
     public bool HasMembers => Members.Count > 0;
 
-    public static GeneratedMessageModel For(Type messageType) => Cache.GetOrAdd(messageType, Build);
+    public static GeneratedMessageModel For(Type messageType) =>
+        Cache.TryGetValue(messageType, out var model) ? model : Cache.GetOrAdd(messageType, Build(MessengerTrimming.Preserved(messageType)));
 
     /// <summary>Returns a copy of the message with generated values (the original is not modified).</summary>
     public object Apply(object message, GeneratedValueOptions options)
@@ -35,7 +39,7 @@ public sealed class GeneratedMessageModel
         var copy = ShallowCopy(message);
         foreach (var member in Members)
         {
-            if (options.Mode == GeneratedValueMode.WhenDefault && !IsDefault(member.Get(copy), member.Type))
+            if (options.Mode == GeneratedValueMode.WhenDefault && !options.IsDefault(member.Get(copy), member.Type))
                 continue;
 
             var generator = options.GetGenerator(member.Type)
@@ -48,10 +52,9 @@ public sealed class GeneratedMessageModel
         return copy;
     }
 
-    private static bool IsDefault(object? value, Type type) =>
-        value is null || (type.IsValueType && value.Equals(Activator.CreateInstance(type)));
-
-    private static GeneratedMessageModel Build(Type type)
+    private static GeneratedMessageModel Build(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties |
+                                    DynamicallyAccessedMemberTypes.PublicFields)] Type type)
     {
         // [Generated] on a constructor parameter (positional record) → the property with the same name
         var parameterNames = type.GetConstructors(Flags)
@@ -66,48 +69,19 @@ public sealed class GeneratedMessageModel
             if (property.GetIndexParameters().Length > 0) continue;
             if (!property.IsDefined(typeof(GeneratedAttribute), true) && !parameterNames.Contains(property.Name)) continue;
 
-            members.Add(new GeneratedMember(property.Name, property.PropertyType, CompileGetter(type, property), CompileSetter(type, property)));
+            // an init accessor too; for a struct the message is boxed and reflection modifies the box
+            members.Add(new GeneratedMember(property.Name, property.PropertyType, property.GetValue,
+                property.SetMethod is null ? null : property.SetValue));
         }
 
         foreach (var field in type.GetFields(Flags))
         {
             if (!field.IsDefined(typeof(GeneratedAttribute), true)) continue;
 
-            members.Add(new GeneratedMember(field.Name, field.FieldType, CompileGetter(type, field), field.IsInitOnly ? null : CompileSetter(type, field)));
+            members.Add(new GeneratedMember(field.Name, field.FieldType, field.GetValue, field.IsInitOnly ? null : field.SetValue));
         }
 
         return new GeneratedMessageModel(members);
-    }
-
-    private static Func<object, object?> CompileGetter(Type type, MemberInfo member)
-    {
-        var instance = Expression.Parameter(typeof(object), "instance");
-        var access = Expression.MakeMemberAccess(Expression.Convert(instance, type), member);
-        return Expression.Lambda<Func<object, object?>>(Expression.Convert(access, typeof(object)), instance).Compile();
-    }
-
-    private static Action<object, object?>? CompileSetter(Type type, PropertyInfo property)
-    {
-        var setter = property.GetSetMethod(nonPublic: true);
-        if (setter is null) return null;
-
-        // For structs the message is boxed — an expression would modify a copy, reflection modifies the box.
-        if (type.IsValueType) return property.SetValue;
-
-        return CompileSetter(type, (MemberInfo)property);
-    }
-
-    private static Action<object, object?> CompileSetter(Type type, MemberInfo member)
-    {
-        if (type.IsValueType && member is FieldInfo field) return field.SetValue;
-
-        var instance = Expression.Parameter(typeof(object), "instance");
-        var value = Expression.Parameter(typeof(object), "value");
-        var memberType = member is PropertyInfo p ? p.PropertyType : ((FieldInfo)member).FieldType;
-        var assign = Expression.Assign(
-            Expression.MakeMemberAccess(Expression.Convert(instance, type), member),
-            Expression.Convert(value, memberType));
-        return Expression.Lambda<Action<object, object?>>(assign, instance, value).Compile();
     }
 }
 

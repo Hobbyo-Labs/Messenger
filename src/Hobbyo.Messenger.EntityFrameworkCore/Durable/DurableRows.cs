@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Hobbyo.Messenger.Serialization;
 using Microsoft.EntityFrameworkCore;
 
@@ -80,7 +81,7 @@ public sealed class OutboxMessageRow
         Mode = envelope.Mode,
         CorrelationId = envelope.CorrelationId,
         CausationId = envelope.CausationId,
-        Headers = JsonSerializer.Serialize(envelope.Headers),
+        Headers = DurableJson.Write(envelope.Headers),
         Destination = envelope.Destination ?? throw new MessengerException($"Envelope {envelope} has no destination."),
         HandlerId = envelope.HandlerId,
         DueAt = envelope.DueAt is { } dueAt ? Math.Max(dueAt.ToUnixTimeMilliseconds(), now) : now,
@@ -180,7 +181,7 @@ public sealed class DeadLetterRow
         Mode = envelope.Mode,
         CorrelationId = envelope.CorrelationId,
         CausationId = envelope.CausationId,
-        Headers = JsonSerializer.Serialize(envelope.Headers),
+        Headers = DurableJson.Write(envelope.Headers),
         Destination = ClampOrNull(envelope.Destination, DestinationLength),
         HandlerId = ClampOrNull(handlerId ?? envelope.HandlerId, HandlerIdLength),
         OrderingKey = ClampOrNull(envelope.OrderingKey, OrderingKeyLength),
@@ -232,7 +233,7 @@ public sealed class DeadLetterRow
     {
         var headers = DurableJson.Headers(headersJson);
         headers[Delivery.MessengerHeaders.ReplayId] = Guid.CreateVersion7().ToString("N");
-        return JsonSerializer.Serialize(headers);
+        return DurableJson.Write(headers);
     }
 }
 
@@ -255,13 +256,19 @@ public static class OutboxSequence
     }
 }
 
+/// <summary>Header columns as JSON — through a source-generated context (no reflection, Native AOT), same output as the default options.</summary>
 internal static class DurableJson
 {
+    public static string Write(Dictionary<string, string> headers) => JsonSerializer.Serialize(headers, DurableJsonContext.Default.DictionaryStringString);
+
     public static Dictionary<string, string> Headers(string json) =>
-        JsonSerializer.Deserialize<Dictionary<string, string>>(json) is { } headers
+        JsonSerializer.Deserialize(json, DurableJsonContext.Default.DictionaryStringString) is { } headers
             ? new Dictionary<string, string>(headers, StringComparer.Ordinal)
             : new Dictionary<string, string>(StringComparer.Ordinal);
 }
+
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal sealed partial class DurableJsonContext : JsonSerializerContext;
 
 public static class DurableMessagingModelBuilderExtensions
 {
@@ -286,15 +293,16 @@ public static class DurableMessagingModelBuilderExtensions
             entity.Property(r => r.LockedBy).HasMaxLength(100);
             entity.HasIndex(r => r.ScheduleKey).IsUnique();
             entity.Property(r => r.OrderingKey).HasMaxLength(512);
-            entity.HasIndex(r => new { r.DueAt, r.Sequence });                // the claim: due rows in staging order
-            entity.HasIndex(r => new { r.Destination, r.DueAt, r.Sequence }); // the claim while a lane is full: per destination
-            entity.HasIndex(r => new { r.OrderingKey, r.Sequence });
+            // property names instead of anonymous types (an expression creating one needs reflection — trimming / Native AOT); same model
+            entity.HasIndex(nameof(OutboxMessageRow.DueAt), nameof(OutboxMessageRow.Sequence));                // the claim: due rows in staging order
+            entity.HasIndex(nameof(OutboxMessageRow.Destination), nameof(OutboxMessageRow.DueAt), nameof(OutboxMessageRow.Sequence)); // the claim while a lane is full
+            entity.HasIndex(nameof(OutboxMessageRow.OrderingKey), nameof(OutboxMessageRow.Sequence));
         });
 
         modelBuilder.Entity<InboxRow>(entity =>
         {
             entity.ToTable(tablePrefix + "inbox", schema);
-            entity.HasKey(r => new { r.MessageId, r.HandlerId });
+            entity.HasKey(nameof(InboxRow.MessageId), nameof(InboxRow.HandlerId));
             entity.Property(r => r.HandlerId).HasMaxLength(1024);
             entity.HasIndex(r => r.ProcessedAt);
         });

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/examples/">
+    <Project Path="examples/Hobbyo.Messenger.Examples.Aot/Hobbyo.Messenger.Examples.Aot.csproj" />
     <Project Path="examples/Hobbyo.Messenger.Examples.Basic/Hobbyo.Messenger.Examples.Basic.csproj" />
     <Project Path="examples/Hobbyo.Messenger.Examples.Sagas/Hobbyo.Messenger.Examples.Sagas.csproj" />
     <Project Path="examples/Hobbyo.Messenger.Examples.UseCases/Hobbyo.Messenger.Examples.UseCases.csproj" />
@@ -17,6 +18,7 @@
     <Project Path="src/Hobbyo.Messenger.Cqrs/Hobbyo.Messenger.Cqrs.csproj" />
     <Project Path="src/Hobbyo.Messenger.EntityFrameworkCore/Hobbyo.Messenger.EntityFrameworkCore.csproj" />
     <Project Path="src/Hobbyo.Messenger.Nats/Hobbyo.Messenger.Nats.csproj" />
+    <Project Path="src/Hobbyo.Messenger.SourceGenerator/Hobbyo.Messenger.SourceGenerator.csproj" />
     <Project Path="src/Hobbyo.Messenger.Testing/Hobbyo.Messenger.Testing.csproj" />
     <Project Path="src/Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
   </Folder>
@@ -25,6 +27,7 @@
     <Project Path="tests/Hobbyo.Messenger.EntityFrameworkCore.Durable.Tests/Hobbyo.Messenger.EntityFrameworkCore.Durable.Tests.csproj" />
     <Project Path="tests/Hobbyo.Messenger.EntityFrameworkCore.Tests/Hobbyo.Messenger.EntityFrameworkCore.Tests.csproj" />
     <Project Path="tests/Hobbyo.Messenger.Nats.Tests/Hobbyo.Messenger.Nats.Tests.csproj" />
+    <Project Path="tests/Hobbyo.Messenger.SourceGenerator.Tests/Hobbyo.Messenger.SourceGenerator.Tests.csproj" />
     <Project Path="tests/Hobbyo.Messenger.Tests/Hobbyo.Messenger.Tests.csproj" />
     <Project Path="tests/Hobbyo.Messenger.Upcasting.Fixtures/Hobbyo.Messenger.Upcasting.Fixtures.csproj" />
   </Folder>

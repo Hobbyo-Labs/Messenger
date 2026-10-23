@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Hobbyo.Messenger source generator (shipped in this package under analyzers/dotnet/cs).
+    HobbyoMessengerSourceGenerator: true (default) = generate the manifest (types + typed handler calls, needed for Native AOT);
+    false = emit nothing, the runtime falls back to reflection.
+    HobbyoMessengerHandlerMethodNames: extra handler method names (';'-separated) when o.Discovery.MethodNames is extended.
+  -->
+  <PropertyGroup>
+    <HobbyoMessengerSourceGenerator Condition="'$(HobbyoMessengerSourceGenerator)' == ''">true</HobbyoMessengerSourceGenerator>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="HobbyoMessengerSourceGenerator" />
+    <CompilerVisibleProperty Include="HobbyoMessengerHandlerMethodNames" />
+  </ItemGroup>
+</Project>

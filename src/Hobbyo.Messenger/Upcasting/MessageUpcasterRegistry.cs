@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Hobbyo.Messenger.Configuration;
 using Hobbyo.Messenger.Handlers;
@@ -53,9 +55,9 @@ public sealed class MessageUpcasterRegistry : IMessageUpcasterRegistry
 
     public static bool IsUpcasterType(Type type) =>
         type is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false } &&
-        (typeof(IJsonUpcaster).IsAssignableFrom(type) || TypedInterfaces(type).Any());
+        (typeof(IJsonUpcaster).IsAssignableFrom(type) || TypedInterfaces(MessengerTrimming.Preserved(type)).Any());
 
-    private static IEnumerable<Type> TypedInterfaces(Type type) =>
+    private static IEnumerable<Type> TypedInterfaces([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.Interfaces)] Type type) =>
         type.GetInterfaces().Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IUpcaster<,>));
 
     private static Model Build(MessengerOptions options, IMessageTypeRegistry types, IServiceProvider services, IEnumerable<IJsonUpcaster> jsonUpcasters)
@@ -78,7 +80,7 @@ public sealed class MessageUpcasterRegistry : IMessageUpcasterRegistry
             object instance;
             try
             {
-                instance = ActivatorUtilities.CreateInstance(services, type);
+                instance = ActivatorUtilities.CreateInstance(services, MessengerTrimming.Preserved(type));
             }
             catch (Exception ex)
             {
@@ -116,7 +118,7 @@ public sealed class MessageUpcasterRegistry : IMessageUpcasterRegistry
 
     private static void AddSteps(object upcaster, IMessageTypeRegistry types, List<UpcastStep> steps, List<string> errors)
     {
-        var type = upcaster.GetType();
+        var type = MessengerTrimming.Preserved(upcaster.GetType());
 
         foreach (var contract in TypedInterfaces(type))
         {
@@ -138,9 +140,13 @@ public sealed class MessageUpcasterRegistry : IMessageUpcasterRegistry
 
             _ = types.GetIdentity(from); // make the old version resolvable even if it lives outside the scanned assemblies
             _ = types.GetIdentity(to);
-            var invoke = typeof(MessageUpcasterRegistry).GetMethod(nameof(InvokeTyped), BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(from, to)
-                .CreateDelegate<Func<object, object, object>>();
+            if (TypedCall(type, from, to) is not { } invoke)
+            {
+                errors.Add($"{DiagnosticCodes.InvalidUpcasting}: Upcaster '{type.FullName}' implements IUpcaster<{from.Name}, {to.Name}>.Upcast explicitly; " +
+                           "without dynamic code (Native AOT) it must be a public method.");
+                continue;
+            }
+
             steps.Add(new UpcastStep.Typed(fromAttribute.Name, fromAttribute.Version, from, to, message => invoke(upcaster, message), upcaster));
         }
 
@@ -155,6 +161,32 @@ public sealed class MessageUpcasterRegistry : IMessageUpcasterRegistry
 
             steps.Add(new UpcastStep.Json(json.MessageType, json.FromVersion, json.Upcast, upcaster));
         }
+    }
+
+    /// <summary>
+    /// The typed call: a generic helper where dynamic code is available, else the upcaster's public <c>Upcast(TFrom)</c> through reflection
+    /// (a generic instantiation over a value type may not exist in a Native AOT binary).
+    /// </summary>
+    private static Func<object, object, object>? TypedCall([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type upcasterType, Type from, Type to)
+    {
+        if (RuntimeFeature.IsDynamicCodeSupported)
+            return typeof(MessageUpcasterRegistry).GetMethod(nameof(InvokeTyped), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(from, to)
+                .CreateDelegate<Func<object, object, object>>();
+
+        return ReflectionTypedCall(upcasterType, from, to);
+    }
+
+    internal static Func<object, object, object>? ReflectionTypedCall(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type upcasterType, Type from, Type to)
+    {
+        var method = upcasterType.GetMethods(BindingFlags.Public | BindingFlags.Instance).FirstOrDefault(m =>
+            m.Name == nameof(IUpcaster<object, object>.Upcast) && m.ReturnType == to &&
+            m.GetParameters() is [{ } parameter] && parameter.ParameterType == from);
+        if (method is null) return null;
+
+        return (upcaster, message) => method.Invoke(upcaster, BindingFlags.DoNotWrapExceptions, null, [message], null)
+                                      ?? throw new MessengerException($"Upcaster '{upcaster.GetType().FullName}' returned null.");
     }
 
     private static object InvokeTyped<TFrom, TTo>(object upcaster, object message) =>

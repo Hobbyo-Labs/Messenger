@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Hobbyo.Messenger.Cqrs.Entities;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,13 +30,13 @@ public static class SagaStack
 
     public static IReadOnlyList<SagaStackEntry> Read(Envelope envelope) =>
         envelope.Headers.TryGetValue(HeaderName, out var text) && !string.IsNullOrEmpty(text)
-            ? JsonSerializer.Deserialize<string[]>(text)!.Select(SagaStackEntry.Parse).ToArray()
+            ? JsonSerializer.Deserialize(text, SagaStackJson.Default.StringArray)!.Select(SagaStackEntry.Parse).ToArray()
             : [];
 
     public static void Write(Envelope envelope, IReadOnlyList<SagaStackEntry> stack)
     {
         if (stack.Count == 0) envelope.Headers.Remove(HeaderName);
-        else envelope.Headers[HeaderName] = JsonSerializer.Serialize(stack.Select(e => e.ToString()));
+        else envelope.Headers[HeaderName] = JsonSerializer.Serialize(stack.Select(e => e.ToString()).ToArray(), SagaStackJson.Default.StringArray);
     }
 
     /// <summary>The innermost entry of the given saga type (under its current or an earlier identity), if any.</summary>
@@ -50,6 +51,10 @@ public static class SagaStack
         return null;
     }
 }
+
+/// <summary>The header value is a JSON array of strings — source-generated, so it needs no reflection (Native AOT).</summary>
+[JsonSerializable(typeof(string[]))]
+internal sealed partial class SagaStackJson : JsonSerializerContext;
 
 /// <summary>
 /// Maintains the <see cref="SagaStack"/> header (when <see cref="CqrsOptions.SagaStackCorrelation"/> is on): every new envelope

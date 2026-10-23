@@ -26,7 +26,7 @@ public static class CqrsMessengerBuilderExtensions
 
         // commands, queries and events in a mapped namespace get their conventional identity at startup (readable before first sent)
         builder.Options.Identities.MessagesWhere(t => typeof(ICommand).IsAssignableFrom(t) || typeof(IEvent).IsAssignableFrom(t) ||
-                                                      t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IQuery<>)));
+                                                      CqrsOptions.ImplementsOpenGeneric(t, typeof(IQuery<>)));
         services.TryAddSingleton<SagaIdentities>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHandlerModelValidator, SagaIdentityValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Identities.IIdentityCatalog, SagaIdentityCatalog>());
@@ -39,7 +39,10 @@ public static class CqrsMessengerBuilderExtensions
         services.TryAddSingleton<InMemorySagaAssociationStore>();
         services.TryAddScoped<ISagaAssociationStore>(sp => sp.GetRequiredService<InMemorySagaAssociationStore>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IContextPropagator, SagaStackPropagator>());
-        services.TryAddSingleton<ISagaSerializer, SystemTextJsonSagaSerializer>();
+        // saga state JSON goes through the messenger's chain (AddJsonContext contexts; reflection only while it is enabled)
+        services.TryAddSingleton<ISagaSerializer>(sp =>
+            new SystemTextJsonSagaSerializer(sp.GetRequiredService<Configuration.MessengerOptions>().Serialization.JsonTypeInfoResolver));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Serialization.IJsonTypeRequirementSource, SagaStateJsonRequirements>());
         services.TryAddSingleton<ISagaStateUpcasterRegistry, SagaStateUpcasterRegistry>();
         services.TryAddSingleton<SagaStateCodec>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHandlerModelValidator, SagaStateVersioningValidator>());

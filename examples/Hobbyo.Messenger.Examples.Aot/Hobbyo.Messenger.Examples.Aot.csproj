@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Bakery</RootNamespace>
+    <!-- dotnet publish -c Release → a native binary; the trim/AOT analyzers also run on every build (warnings are errors) -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- [FromMetadata] string? parameters: keeps the nullability attributes so an optional header can be told from a required one -->
+    <NullabilityInfoContextSupport>true</NullabilityInfoContextSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hobbyo.Messenger.Cqrs/Hobbyo.Messenger.Cqrs.csproj" />
+  </ItemGroup>
+</Project>

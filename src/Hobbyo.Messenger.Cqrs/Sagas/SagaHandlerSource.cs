@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Hobbyo.Messenger.Cqrs.Entities;
 using Hobbyo.Messenger.Handlers;
@@ -30,8 +31,9 @@ public sealed class SagaHandlerSource(CqrsOptions options, SagaIdentities identi
     {
         var handleNames = context.Options.Discovery.MethodNames;
 
-        foreach (var type in context.Types.Where(options.IsSaga))
+        foreach (var sagaType in context.Types.Where(options.IsSaga))
         {
+            var type = MessengerTrimming.Preserved(sagaType);
             foreach (var method in type.GetMethods(MethodFlags))
             {
                 if (method.IsSpecialName || method.IsDefined(typeof(NotHandlerAttribute), false))
@@ -114,7 +116,7 @@ public sealed class SagaHandlerSource(CqrsOptions options, SagaIdentities identi
         return sagaType.IsAssignableFrom(type);
     }
 
-    private static MethodInfo? FindNotFound(Type sagaType, Type messageType) =>
+    private static MethodInfo? FindNotFound([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type sagaType, Type messageType) =>
         sagaType.GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.Name == NotFoundMethodName && m.GetParameters() is [var first, ..] && first.ParameterType.IsAssignableFrom(messageType))
             // the most specific message type wins
@@ -151,8 +153,9 @@ public sealed class ConventionSagaCorrelationResolver : ISagaCorrelationResolver
 
     public string? Resolve(Type messageType, Type sagaType)
     {
-        var attributed = messageType.GetMembers(Flags)
-            .FirstOrDefault(m => m is PropertyInfo or FieldInfo && m.IsDefined(typeof(SagaIdAttribute), true));
+        var type = MessengerTrimming.Preserved(messageType);
+        var attributed = type.GetProperties(Flags).Concat<MemberInfo>(type.GetFields(Flags))
+            .FirstOrDefault(m => m.IsDefined(typeof(SagaIdAttribute), true));
         if (attributed is not null) return attributed.Name;
 
         var name = sagaType.Name;
@@ -160,7 +163,7 @@ public sealed class ConventionSagaCorrelationResolver : ISagaCorrelationResolver
             ? [name[..^4] + "Id", name + "Id", "SagaId", "Id"]
             : [name + "Id", "SagaId", "Id"];
 
-        return candidates.FirstOrDefault(c => messageType.GetProperty(c, Flags) is not null || messageType.GetField(c, Flags) is not null);
+        return candidates.FirstOrDefault(c => type.GetProperty(c, Flags) is not null || type.GetField(c, Flags) is not null);
     }
 }
 

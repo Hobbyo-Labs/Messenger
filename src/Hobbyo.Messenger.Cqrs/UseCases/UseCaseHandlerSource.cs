@@ -39,7 +39,8 @@ public sealed class UseCaseHandlerSource : IHandlerSource
             }
 
             var inputType = useCaseBase.GetGenericArguments()[0];
-            var execute = type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            var methods = MessengerTrimming.Preserved(type).GetMethods(BindingFlags.Public | BindingFlags.Instance);
+            var execute = methods
                 .Single(m => m.Name == nameof(UseCase<object>.ExecuteAsync) && m.GetBaseDefinition().DeclaringType == useCaseBase);
 
             yield return new HandlerDescriptor(inputType, type, execute)
@@ -48,7 +49,7 @@ public sealed class UseCaseHandlerSource : IHandlerSource
                 Source = nameof(UseCaseHandlerSource),
             };
 
-            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            foreach (var method in methods)
             {
                 if (method.IsSpecialName || method.DeclaringType == typeof(object) || method.DeclaringType == useCaseBase ||
                     method.Name == execute.Name || method.IsDefined(typeof(NotHandlerAttribute), false))

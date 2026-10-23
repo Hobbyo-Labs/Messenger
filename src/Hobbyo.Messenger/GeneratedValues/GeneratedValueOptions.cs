@@ -17,6 +17,9 @@ public sealed class GeneratedValueOptions
         [typeof(Guid)] = static () => Guid.CreateVersion7(),
     };
 
+    // default(T) of the value types with a generator — for WhenDefault without creating instances through reflection
+    private readonly Dictionary<Type, object> _defaults = new() { [typeof(Guid)] = Guid.Empty };
+
     public GeneratedValueMode Mode { get; set; } = GeneratedValueMode.Overwrite;
 
     /// <summary>When values are generated. Default: only at the entry point — the root <c>InvokeAsync</c> (the trust boundary).
@@ -28,6 +31,7 @@ public sealed class GeneratedValueOptions
     public GeneratedValueOptions For<T>(Func<T> generator) where T : notnull
     {
         _generators[typeof(T)] = () => generator();
+        if (typeof(T).IsValueType) _defaults[typeof(T)] = default(T)!;
         return this;
     }
 
@@ -39,4 +43,8 @@ public sealed class GeneratedValueOptions
 
     public Func<object>? GetGenerator(Type type) =>
         _generators.GetValueOrDefault(Nullable.GetUnderlyingType(type) ?? type);
+
+    /// <summary>Whether a member value is <c>default</c> (null, or the default of a value type that has a generator).</summary>
+    internal bool IsDefault(object? value, Type type) =>
+        value is null || (_defaults.TryGetValue(type, out var defaultValue) && value.Equals(defaultValue));
 }

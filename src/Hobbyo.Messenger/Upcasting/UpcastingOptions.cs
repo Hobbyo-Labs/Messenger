@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Hobbyo.Messenger.Upcasting;
@@ -18,9 +19,9 @@ public sealed class UpcastingOptions
 
     public IReadOnlyList<Assembly> Assemblies => _assemblies;
 
-    public UpcastingOptions Add<TUpcaster>() where TUpcaster : class => Add(typeof(TUpcaster));
+    public UpcastingOptions Add<[DynamicallyAccessedMembers(MessengerTrimming.ModelMembers)] TUpcaster>() where TUpcaster : class => Add(typeof(TUpcaster));
 
-    public UpcastingOptions Add(Type upcasterType)
+    public UpcastingOptions Add([DynamicallyAccessedMembers(MessengerTrimming.ModelMembers)] Type upcasterType)
     {
         if (!MessageUpcasterRegistry.IsUpcasterType(upcasterType))
             throw new ArgumentException($"'{upcasterType.FullName}' implements neither IUpcaster<,> nor IJsonUpcaster.", nameof(upcasterType));

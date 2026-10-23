@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    In-repo consumers (examples, tests, extension libraries) get the source generator exactly like a package consumer of Hobbyo.Messenger:
+    the analyzer + the buildTransitive props (HobbyoMessengerSourceGenerator defaults to true; -p:HobbyoMessengerSourceGenerator=false
+    turns it off). Not for the generator itself, the core assemblies it is shipped with, and the generator tests (they drive it directly).
+  -->
+  <PropertyGroup>
+    <_HobbyoMessengerUsesGenerator Condition="'$(_HobbyoMessengerUsesGenerator)' == '' and '$(MSBuildProjectName)' != 'Hobbyo.Messenger' and '$(MSBuildProjectName)' != 'Hobbyo.Messenger.Abstractions' and !$(MSBuildProjectName.StartsWith('Hobbyo.Messenger.SourceGenerator'))">true</_HobbyoMessengerUsesGenerator>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)src/Hobbyo.Messenger/buildTransitive/Hobbyo.Messenger.props" Condition="'$(_HobbyoMessengerUsesGenerator)' == 'true'" />
+  <ItemGroup Condition="'$(_HobbyoMessengerUsesGenerator)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/Hobbyo.Messenger.SourceGenerator/Hobbyo.Messenger.SourceGenerator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Hobbyo.Messenger.ErrorHandling;
 
@@ -133,9 +134,10 @@ public sealed class MiddlewareOptions
 
     public IReadOnlyList<MiddlewareRegistration> Registrations => _registrations;
 
-    public MiddlewareRegistration Use<TMiddleware>() where TMiddleware : IMessageMiddleware => Use(typeof(TMiddleware));
+    public MiddlewareRegistration Use<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TMiddleware>()
+        where TMiddleware : IMessageMiddleware => Use(typeof(TMiddleware));
 
-    public MiddlewareRegistration Use(Type middlewareType)
+    public MiddlewareRegistration Use([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type middlewareType)
     {
         if (!typeof(IMessageMiddleware).IsAssignableFrom(middlewareType))
             throw new ArgumentException($"'{middlewareType}' does not implement {nameof(IMessageMiddleware)}.", nameof(middlewareType));
@@ -147,10 +149,12 @@ public sealed class MiddlewareOptions
 }
 
 /// <summary>Middleware + the rule selecting the handlers it applies to. Without rules it applies to all.</summary>
-public sealed class MiddlewareRegistration(Type middlewareType, int sequence)
+public sealed class MiddlewareRegistration(
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type middlewareType, int sequence)
 {
     private readonly List<Func<HandlerDescriptor, bool>> _predicates = [];
 
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     public Type MiddlewareType { get; } = middlewareType;
 
     /// <summary>Lower = outer (closer to the caller). Ties are broken by registration order.</summary>

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Hobbyo.Messenger;
 
 /// <summary>
@@ -46,8 +48,10 @@ public sealed class NotHandlerAttribute : Attribute;
 
 /// <summary>Applies middleware to a handler (a method or a whole class) or to a message type.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Struct, AllowMultiple = true)]
-public sealed class UseMiddlewareAttribute(Type middlewareType) : Attribute
+public sealed class UseMiddlewareAttribute(
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type middlewareType) : Attribute
 {
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
     public Type MiddlewareType { get; } = middlewareType;
 }
 

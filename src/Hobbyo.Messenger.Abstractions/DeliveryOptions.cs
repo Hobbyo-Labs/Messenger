@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Hobbyo.Messenger;
 
 public sealed class DeliveryOptions
@@ -8,7 +10,7 @@ public sealed class DeliveryOptions
     public Uri? Destination { get; set; }
 
     /// <summary>Sets a typed header (see <see cref="MetadataKey{T}"/>).</summary>
-    public DeliveryOptions WithMetadata<T>(MetadataKey<T> key, T value)
+    public DeliveryOptions WithMetadata<[DynamicallyAccessedMembers(MetadataSerializer.ValueMembers)] T>(MetadataKey<T> key, T value)
     {
         if (value is null) Headers.Remove(key.Name);
         else Headers[key.Name] = MetadataSerializer.Serialize(value);

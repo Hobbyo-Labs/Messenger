@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using Hobbyo.Messenger.Configuration;
+using Hobbyo.Messenger.Cqrs.Entities;
 
 namespace Hobbyo.Messenger.Cqrs;
 
@@ -11,6 +13,7 @@ public sealed class CqrsOptions
     private readonly List<Func<Type, bool>> _aggregates = [t => !t.ContainsGenericParameters && InheritsOpenGeneric(t, typeof(Aggregate<,>))];
     private readonly List<Func<Type, bool>> _sagas = [t => typeof(Saga).IsAssignableFrom(t)];
     private readonly List<DomainEventSource> _domainEventSources = [];
+    private readonly Dictionary<Type, EntityAccessor> _entityAccessors = [];
 
     /// <summary>Prefixes of aggregate methods that "look like a handler" (CQRS001). Narrower than for handlers — aggregates have plenty of public methods.</summary>
     public HashSet<string> SuspiciousAggregateMethodPrefixes { get; } = new(StringComparer.Ordinal) { "Handle" };
@@ -21,9 +24,24 @@ public sealed class CqrsOptions
     public DiagnosticSeverity SingleHandlerRuleSeverity { get; set; } = DiagnosticSeverity.Error;
 
     /// <summary>Id type of an entity (for <see cref="IEntityLoader{TEntity,TId}"/>). Default: the type of the <c>Id</c> property.</summary>
-    public Func<Type, Type?> EntityIdType { get; set; } = t => t.GetProperty("Id")?.PropertyType;
+    public Func<Type, Type?> EntityIdType { get; set; } = t => MessengerTrimming.Preserved(t).GetProperty("Id")?.PropertyType;
 
     public IReadOnlyList<DomainEventSource> DomainEventSources => _domainEventSources;
+
+    internal IReadOnlyDictionary<Type, EntityAccessor> EntityAccessors => _entityAccessors;
+
+    /// <summary>
+    /// Declares an entity (aggregate, saga in the entity store) loaded through <see cref="IEntityLoader{TEntity,TId}"/> and stored through
+    /// <see cref="IEntityStore{TEntity}"/> from DI, so it is accessed through typed code. Required under Native AOT — generic code for
+    /// undeclared entities cannot be made at runtime there (startup error CQRS006 names the missing line); optional with the JIT.
+    /// </summary>
+    public CqrsOptions Entity<TEntity, [DynamicallyAccessedMembers(
+        DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicProperties)] TId>()
+        where TEntity : class
+    {
+        _entityAccessors[typeof(TEntity)] = new EntityAccessor<TEntity, TId>();
+        return this;
+    }
 
     /// <summary>Additional convention for commands (besides <see cref="ICommand"/>).</summary>
     public CqrsOptions Commands(Func<Type, bool> predicate)
@@ -98,10 +116,10 @@ public sealed class CqrsOptions
         : MessageRole.Unknown;
 
     internal static bool ImplementsOpenGeneric(Type type, Type openGeneric) =>
-        type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == openGeneric);
+        MessengerTrimming.Preserved(type).GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == openGeneric);
 
     internal static Type? GetQueryResultType(Type type) =>
-        type.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IQuery<>))?.GetGenericArguments()[0];
+        MessengerTrimming.Preserved(type).GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IQuery<>))?.GetGenericArguments()[0];
 
     private static bool InheritsOpenGeneric(Type type, Type openGeneric)
     {

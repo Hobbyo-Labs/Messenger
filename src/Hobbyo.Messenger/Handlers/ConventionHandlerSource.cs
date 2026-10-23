@@ -22,7 +22,7 @@ public sealed class ConventionHandlerSource : IHandlerSource
             if (!TypeScanning.IsConcreteOrStatic(type) || !discovery.IsHandlerType(type))
                 continue;
 
-            foreach (var method in type.GetMethods(MethodFlags))
+            foreach (var method in MessengerTrimming.Preserved(type).GetMethods(MethodFlags))
             {
                 if (method.IsSpecialName || method.IsDefined(typeof(NotHandlerAttribute), false))
                     continue;

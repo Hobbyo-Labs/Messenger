@@ -107,7 +107,7 @@ public sealed class ActivatorTargetBinder : IHandlerTargetBinder
 
     public TargetBinding? TryBind(HandlerDescriptor handler, BindingContext context)
     {
-        var type = handler.HandlerType;
+        var type = MessengerTrimming.Preserved(handler.HandlerType);
         if (context.IsService.IsService(type))
             return ctx => ValueTask.FromResult(ctx.Services.GetRequiredService(type));
 

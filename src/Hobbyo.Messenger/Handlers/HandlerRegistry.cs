@@ -75,6 +75,7 @@ public sealed class HandlerRegistry : IHandlerRegistry
     {
         var diagnostics = new DiagnosticBag();
         var types = options.Discovery.ScannedAssemblies.SelectMany(TypeScanning.GetLoadableTypes).Distinct().ToArray();
+        TypeScanning.ReportMissingManifests(options.Discovery.ScannedAssemblies, diagnostics, System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported);
         var discovery = new HandlerDiscoveryContext(options, types, diagnostics);
 
         var descriptors = new List<HandlerDescriptor>();

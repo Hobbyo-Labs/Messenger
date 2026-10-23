@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- trim/AOT analyzers on every build: the core must stay Native AOT clean -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Hobbyo.Messenger.Abstractions/Hobbyo.Messenger.Abstractions.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
@@ -7,5 +11,12 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Hobbyo.Messenger.Tests" />
+  </ItemGroup>
+  <!-- The source generator ships inside this package (analyzers/dotnet/cs) with its MSBuild switch (buildTransitive). -->
+  <ItemGroup>
+    <ProjectReference Include="../Hobbyo.Messenger.SourceGenerator/Hobbyo.Messenger.SourceGenerator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../Hobbyo.Messenger.SourceGenerator/bin/$(Configuration)/netstandard2.0/Hobbyo.Messenger.SourceGenerator.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="buildTransitive/Hobbyo.Messenger.props" Pack="true" PackagePath="buildTransitive/Hobbyo.Messenger.props;build/Hobbyo.Messenger.props" />
   </ItemGroup>
 </Project>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Hobbyo.Messenger.Cqrs.Entities;
@@ -20,11 +21,12 @@ public sealed class ConventionEntityIdResolver : IEntityIdResolver
 
     public EntityIdAccessor? Resolve(Type messageType, Type entityType, string? explicitMember)
     {
+        var type = MessengerTrimming.Preserved(messageType);
         var member = explicitMember is not null
-            ? Find(messageType, explicitMember)
-            : messageType.GetMembers(Flags).FirstOrDefault(m => m is PropertyInfo or FieldInfo && m.IsDefined(typeof(AggregateIdAttribute), true))
-              ?? Find(messageType, entityType.Name + "Id")
-              ?? Find(messageType, "Id");
+            ? Find(type, explicitMember)
+            : type.GetProperties(Flags).Concat<MemberInfo>(type.GetFields(Flags)).FirstOrDefault(m => m.IsDefined(typeof(AggregateIdAttribute), true))
+              ?? Find(type, entityType.Name + "Id")
+              ?? Find(type, "Id");
 
         return member switch
         {
@@ -34,6 +36,7 @@ public sealed class ConventionEntityIdResolver : IEntityIdResolver
         };
     }
 
-    private static MemberInfo? Find(Type type, string name) =>
+    private static MemberInfo? Find(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)] Type type, string name) =>
         (MemberInfo?)type.GetProperty(name, Flags) ?? type.GetField(name, Flags);
 }

@@ -17,7 +17,7 @@ public sealed class UseCaseTargetBinder : IHandlerTargetBinder
         if (handler.Kind != CqrsHandlerKinds.UseCase) return null;
 
         var type = handler.HandlerType;
-        var factory = ActivatorUtilities.CreateFactory(type, Type.EmptyTypes);
+        var factory = ActivatorUtilities.CreateFactory(MessengerTrimming.Preserved(type), Type.EmptyTypes);
         return ctx =>
         {
             var instance = context.IsService.IsService(type) ? ctx.Services.GetRequiredService(type) : factory(ctx.Services, null);

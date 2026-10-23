@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Hobbyo.Messenger.Cqrs;
 
 /// <summary>
@@ -20,6 +22,7 @@ namespace Hobbyo.Messenger.Cqrs;
 /// e.g. a payment webhook that carries only a payment reference, or a child saga's completion event.
 /// </para>
 /// </summary>
+[DynamicallyAccessedMembers(CqrsMembers.Saga)]
 public abstract class Saga
 {
     // No properties over these fields — EF Core must not map them (associations and outgoing messages are not saga state).
@@ -136,13 +139,20 @@ public readonly record struct SagaAssociation(string Key, string Value)
             }
 
             var type = value.GetType();
-            var inner = type.IsPrimitive ? null : type.GetProperty("Value", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            var inner = type.IsPrimitive ? null : ValueProperty(type);
             if (inner is null || inner.GetIndexParameters().Length > 0 || inner.GetValue(value) is not { } unwrapped)
                 return value.ToString() ?? "";
 
             value = unwrapped;
         }
     }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070:UnrecognizedReflectionPattern",
+        Justification = "Wrapper ids reach this as the TId of Entity<TId> (annotated with CqrsMembers.Id, kept for every instantiation) or as a " +
+                        "type of an assembly built with the source generator (its manifest keeps the public properties of every type). Without " +
+                        "reflection metadata GetProperty returns null and the value is formatted with ToString(), as for any non-wrapper value.")]
+    private static System.Reflection.PropertyInfo? ValueProperty(Type type) =>
+        type.GetProperty("Value", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
 }
 
 /// <summary>A message recorded by a saga, staged by the runtime after the saga method returns.</summary>

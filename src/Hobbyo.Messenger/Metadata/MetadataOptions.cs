@@ -1,3 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Hobbyo.Messenger.Configuration;
 
 /// <summary>
@@ -8,6 +11,7 @@ public sealed class MetadataOptions
 {
     private readonly HashSet<string> _propagatedHeaders = new(StringComparer.Ordinal);
     private readonly List<Type> _propagators = [];
+    private readonly List<ServiceDescriptor> _propagatorDescriptors = [];
 
     /// <summary>Headers copied from the causing envelope to every child envelope (send, publish, schedule).
     /// Nested <c>InvokeAsync</c> always inherits all headers — it is the same logical request.</summary>
@@ -20,6 +24,9 @@ public sealed class MetadataOptions
     public bool TraceContext { get; set; } = true;
 
     public IReadOnlyList<Type> Propagators => _propagators;
+
+    /// <summary>The <see cref="Propagators"/> as singleton registrations (built from the generic type — trimming-safe).</summary>
+    internal IReadOnlyList<ServiceDescriptor> PropagatorDescriptors => _propagatorDescriptors;
 
     public MetadataOptions PropagateHeaders(params string[] names)
     {
@@ -37,9 +44,13 @@ public sealed class MetadataOptions
     /// Adds a custom propagator (registered as a singleton; it gets the scope's services in its methods).
     /// Must be called inside <c>AddMessenger(o => ...)</c>; later, use <c>builder.Add&lt;IContextPropagator, T&gt;()</c>.
     /// </summary>
-    public MetadataOptions AddPropagator<TPropagator>() where TPropagator : class, IContextPropagator
+    public MetadataOptions AddPropagator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TPropagator>()
+        where TPropagator : class, IContextPropagator
     {
-        if (!_propagators.Contains(typeof(TPropagator))) _propagators.Add(typeof(TPropagator));
+        if (_propagators.Contains(typeof(TPropagator))) return this;
+
+        _propagators.Add(typeof(TPropagator));
+        _propagatorDescriptors.Add(ServiceDescriptor.Singleton<IContextPropagator, TPropagator>());
         return this;
     }
 

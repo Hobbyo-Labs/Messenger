@@ -21,7 +21,7 @@ public sealed class AggregateHandlerSource(CqrsOptions options) : IHandlerSource
 
         foreach (var type in context.Types.Where(options.IsAggregate))
         {
-            foreach (var method in type.GetMethods(MethodFlags))
+            foreach (var method in MessengerTrimming.Preserved(type).GetMethods(MethodFlags))
             {
                 if (method.IsSpecialName || method.IsDefined(typeof(NotHandlerAttribute), false))
                     continue;
