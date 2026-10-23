@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Hobbyo.Messenger.Cqrs</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Hobbyo.Messenger.Abstractions/Hobbyo.Messenger.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

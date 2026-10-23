@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Deliberately broken versioning fixtures in their own assembly, so only the hosts that include it see them. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hobbyo.Messenger.Abstractions/Hobbyo.Messenger.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

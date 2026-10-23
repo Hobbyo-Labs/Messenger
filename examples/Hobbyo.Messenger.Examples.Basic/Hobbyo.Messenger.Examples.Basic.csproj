@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CoffeeShop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
+    <ProjectReference Include="../../src/Hobbyo.Messenger.Testing/Hobbyo.Messenger.Testing.csproj" />
+  </ItemGroup>
+</Project>

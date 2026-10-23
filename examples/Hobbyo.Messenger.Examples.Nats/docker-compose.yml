@@ -1,0 +1,67 @@
+name: shop-nats
+
+x-service: &service
+  build:
+    context: ../..
+    dockerfile: examples/Hobbyo.Messenger.Examples.Nats/Dockerfile
+  image: hobbyo-messenger-shop-nats
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    nats: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: shop, POSTGRES_PASSWORD: shop }
+    ports: ["15432:5432"]
+    volumes:
+      - ./infra/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d fulfillment"]
+      interval: 2s
+      retries: 30
+
+  nats:
+    image: nats:2.11-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]   # JetStream on, file storage, monitoring
+    ports: ["14222:4222", "18222:8222"]
+    volumes: [nats-data:/data]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      retries: 30
+
+  ordering:
+    <<: *service
+    entrypoint: ["dotnet", "Ordering.Service/Ordering.Service.dll"]
+    environment:
+      Urls: http://+:8080
+      ConnectionStrings__Shop: Host=postgres;Database=ordering;Username=shop;Password=shop
+      Nats__Url: nats://nats:4222
+    ports: ["5101:8080"]
+
+  fulfillment:
+    <<: *service
+    entrypoint: ["dotnet", "Fulfillment.Service/Fulfillment.Service.dll"]
+    environment:
+      Urls: http://+:8080
+      ConnectionStrings__Shop: Host=postgres;Database=fulfillment;Username=shop;Password=shop
+      Nats__Url: nats://nats:4222
+    ports: ["5102:8080"]
+
+  # Runs the scenarios once: docker compose run --rm driver
+  driver:
+    <<: *service
+    restart: "no"
+    profiles: [demo]
+    entrypoint: ["dotnet", "Shop.Driver/Shop.Driver.dll"]
+    environment:
+      ORDERING_URL: http://ordering:8080
+      FULFILLMENT_URL: http://fulfillment:8080
+    depends_on: [ordering, fulfillment]
+
+volumes:
+  postgres-data:
+  nats-data:

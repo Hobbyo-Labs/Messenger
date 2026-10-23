@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared conventions of the shop services: one place that wires the messenger, NATS, the durable outbox and Postgres. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Hobbyo.Messenger.EntityFrameworkCore/Hobbyo.Messenger.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../../src/Hobbyo.Messenger.Nats/Hobbyo.Messenger.Nats.csproj" />
+    <ProjectReference Include="../Shop.Contracts/Shop.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
+    <ProjectReference Include="../Hobbyo.Messenger.Cqrs.Abstractions/Hobbyo.Messenger.Cqrs.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

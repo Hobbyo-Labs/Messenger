@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
+    <PackageReference Include="NATS.Net" />
+  </ItemGroup>
+</Project>

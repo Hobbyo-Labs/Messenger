@@ -1,0 +1,31 @@
+<Solution>
+  <Folder Name="/examples/">
+    <Project Path="examples/Hobbyo.Messenger.Examples.Basic/Hobbyo.Messenger.Examples.Basic.csproj" />
+    <Project Path="examples/Hobbyo.Messenger.Examples.Sagas/Hobbyo.Messenger.Examples.Sagas.csproj" />
+    <Project Path="examples/Hobbyo.Messenger.Examples.UseCases/Hobbyo.Messenger.Examples.UseCases.csproj" />
+  </Folder>
+  <Folder Name="/examples/Nats/">
+    <Project Path="examples/Hobbyo.Messenger.Examples.Nats/Fulfillment.Service/Fulfillment.Service.csproj" />
+    <Project Path="examples/Hobbyo.Messenger.Examples.Nats/Ordering.Service/Ordering.Service.csproj" />
+    <Project Path="examples/Hobbyo.Messenger.Examples.Nats/Shop.Contracts/Shop.Contracts.csproj" />
+    <Project Path="examples/Hobbyo.Messenger.Examples.Nats/Shop.Driver/Shop.Driver.csproj" />
+    <Project Path="examples/Hobbyo.Messenger.Examples.Nats/Shop.Platform/Shop.Platform.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Hobbyo.Messenger.Abstractions/Hobbyo.Messenger.Abstractions.csproj" />
+    <Project Path="src/Hobbyo.Messenger.Cqrs.Abstractions/Hobbyo.Messenger.Cqrs.Abstractions.csproj" />
+    <Project Path="src/Hobbyo.Messenger.Cqrs/Hobbyo.Messenger.Cqrs.csproj" />
+    <Project Path="src/Hobbyo.Messenger.EntityFrameworkCore/Hobbyo.Messenger.EntityFrameworkCore.csproj" />
+    <Project Path="src/Hobbyo.Messenger.Nats/Hobbyo.Messenger.Nats.csproj" />
+    <Project Path="src/Hobbyo.Messenger.Testing/Hobbyo.Messenger.Testing.csproj" />
+    <Project Path="src/Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Hobbyo.Messenger.Cqrs.Tests/Hobbyo.Messenger.Cqrs.Tests.csproj" />
+    <Project Path="tests/Hobbyo.Messenger.EntityFrameworkCore.Durable.Tests/Hobbyo.Messenger.EntityFrameworkCore.Durable.Tests.csproj" />
+    <Project Path="tests/Hobbyo.Messenger.EntityFrameworkCore.Tests/Hobbyo.Messenger.EntityFrameworkCore.Tests.csproj" />
+    <Project Path="tests/Hobbyo.Messenger.Nats.Tests/Hobbyo.Messenger.Nats.Tests.csproj" />
+    <Project Path="tests/Hobbyo.Messenger.Tests/Hobbyo.Messenger.Tests.csproj" />
+    <Project Path="tests/Hobbyo.Messenger.Upcasting.Fixtures/Hobbyo.Messenger.Upcasting.Fixtures.csproj" />
+  </Folder>
+</Solution>

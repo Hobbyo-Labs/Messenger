@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Shop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hobbyo.Messenger.EntityFrameworkCore/Hobbyo.Messenger.EntityFrameworkCore.csproj" />
+    <!-- only for MessageTracker: the demo waits for async subscribers to finish before printing results -->
+    <ProjectReference Include="../../src/Hobbyo.Messenger.Testing/Hobbyo.Messenger.Testing.csproj" />
+  </ItemGroup>
+</Project>

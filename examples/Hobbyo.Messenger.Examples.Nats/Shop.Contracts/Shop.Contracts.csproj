@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Messages that cross service boundaries. Both services reference it; nothing service-specific lives here. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Hobbyo.Messenger.Cqrs.Abstractions/Hobbyo.Messenger.Cqrs.Abstractions.csproj" />
+  </ItemGroup>
+</Project>
