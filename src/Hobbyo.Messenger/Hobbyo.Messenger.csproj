@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>In-process message bus for .NET: handler discovery with strict startup validation, middleware pipeline, outbox, routing, keyed scheduler, error policies, source generator and Native AOT support.</Description>
     <!-- trim/AOT analyzers on every build: the core must stay Native AOT clean -->
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

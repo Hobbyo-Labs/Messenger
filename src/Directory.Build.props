@@ -1,0 +1,33 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- NuGet metadata shared by every package under src/ (the source generator opts out: it ships inside Hobbyo.Messenger). -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionSuffix>alpha</VersionSuffix>
+    <Authors>Hobbyo Labs</Authors>
+    <Company>Hobbyo Labs</Company>
+    <Copyright>Copyright (c) Hobbyo Labs</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Hobbyo-Labs/Messenger</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Hobbyo-Labs/Messenger.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>messaging;message-bus;cqrs;mediator;saga;outbox;ddd</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- XML docs ship for IntelliSense; not every public member (or parameter) is documented yet; broken cref links still fail the build -->
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+
+    <!-- Source Link (built into the SDK) + symbols, deterministic paths on CI -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+</Project>

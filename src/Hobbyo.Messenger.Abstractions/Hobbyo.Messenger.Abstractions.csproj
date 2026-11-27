@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>Contracts for Hobbyo.Messenger: IMessageBus, IMessageContext, Envelope, middleware and handler attributes. Reference it from application code.</Description>
+    <PackageTags>$(PackageTags);messaging;message-bus;abstractions</PackageTags>
     <RootNamespace>Hobbyo.Messenger</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

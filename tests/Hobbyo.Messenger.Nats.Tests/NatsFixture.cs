@@ -12,7 +12,10 @@ namespace Hobbyo.Messenger.Nats.Tests;
 /// <summary>One NATS server with JetStream for all tests (Testcontainers). Tests isolate themselves by a unique subject prefix and stream names.</summary>
 public sealed class NatsFixture : IAsyncLifetime
 {
-    private readonly NatsContainer _container = new NatsBuilder("nats:2.11").Build();
+    /// <summary>The NATS server image; CI runs the suite against every supported server version via <c>HOBBYO_NATS_IMAGE</c>.</summary>
+    public static string Image { get; } = Environment.GetEnvironmentVariable("HOBBYO_NATS_IMAGE") is { Length: > 0 } image ? image : "nats:2.11";
+
+    private readonly NatsContainer _container = new NatsBuilder(Image).Build();
 
     public string Url => _container.GetConnectionString();
 

@@ -4,7 +4,7 @@ namespace Hobbyo.Messenger;
 
 /// <summary>
 /// Describes one handler (a method processing one message type).
-/// Created during discovery (<see cref="IHandlerSource"/>) and used for middleware selection,
+/// Created during discovery (<c>IHandlerSource</c>) and used for middleware selection,
 /// validation and building the invoker. Extensions store their own metadata in <see cref="Properties"/>.
 /// </summary>
 public sealed class HandlerDescriptor
@@ -47,7 +47,7 @@ public sealed class HandlerDescriptor
     /// <summary>Index of the method parameter that receives the message.</summary>
     public int MessageParameterIndex { get; init; }
 
-    /// <summary>Handler kind (e.g. <c>handler</c>, <c>command</c>, <c>aggregate</c>, <c>use-case</c>). Set by the <see cref="IHandlerSource"/>.</summary>
+    /// <summary>Handler kind (e.g. <c>handler</c>, <c>command</c>, <c>aggregate</c>, <c>use-case</c>). Set by the <c>IHandlerSource</c>.</summary>
     public string Kind { get; set; } = HandlerKinds.Handler;
 
     /// <summary>

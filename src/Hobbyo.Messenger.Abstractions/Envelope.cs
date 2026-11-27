@@ -2,7 +2,7 @@ namespace Hobbyo.Messenger;
 
 public enum DeliveryMode
 {
-    /// <summary>Inline processing via <see cref="IMessageBus.InvokeAsync"/>.</summary>
+    /// <summary>Inline processing via <see cref="IMessageBus.InvokeAsync(object, CancellationToken)"/>.</summary>
     Invoke,
 
     /// <summary>Exactly one receiver.</summary>

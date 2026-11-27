@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Test helpers for Hobbyo.Messenger: MessageTracker waits for the whole async message cascade, IdentitySnapshot guards durable identities.</Description>
+    <PackageTags>$(PackageTags);testing;xunit</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
   </ItemGroup>

@@ -7,6 +7,9 @@ using Hobbyo.Messenger.Handlers;
 namespace Hobbyo.Messenger.GeneratedValues;
 
 /// <summary>A message member marked <see cref="GeneratedAttribute"/>.</summary>
+/// <param name="Name">Name of the member.</param>
+/// <param name="Type">Type of the member.</param>
+/// <param name="Get">Reads the member from a message instance.</param>
 /// <param name="Set">Null when the member is not writable (reported by validation as MSG007).</param>
 public sealed record GeneratedMember(string Name, Type Type, Func<object, object?> Get, Action<object, object?>? Set);
 

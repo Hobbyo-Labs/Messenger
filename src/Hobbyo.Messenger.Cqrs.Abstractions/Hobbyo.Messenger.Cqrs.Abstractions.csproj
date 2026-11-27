@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>CQRS contracts for Hobbyo.Messenger: ICommand, IQuery, IEvent, entity loading attributes, use cases and sagas.</Description>
+    <PackageTags>$(PackageTags);cqrs;ddd;saga;abstractions</PackageTags>
     <!-- trim/AOT analyzers on every build (warnings are errors) -->
     <IsAotCompatible>true</IsAotCompatible>
     <RootNamespace>Hobbyo.Messenger.Cqrs</RootNamespace>

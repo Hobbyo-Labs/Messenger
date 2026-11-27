@@ -1,0 +1,80 @@
+name: CI
+
+# master only moves by rebase merges of green PRs (with "require branches to be up to date"), so PRs are where CI runs
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    # every suite except NATS; SQLite in-process, PostgreSQL via Testcontainers (Docker is on the runner).
+    # Runs twice: with the source generator (default) and on the reflection fallback.
+    name: Tests (source generator ${{ matrix.generator && 'on' || 'off' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        generator: [true, false]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build Hobbyo.Messenger.slnx -c Release -p:HobbyoMessengerSourceGenerator=${{ matrix.generator }}
+      - name: Test
+        run: |
+          for project in $(find tests -name '*.Tests.csproj' ! -name '*.Nats.Tests.csproj' | sort); do
+            echo "::group::$project"
+            dotnet test "$project" -c Release --no-build -p:HobbyoMessengerSourceGenerator=${{ matrix.generator }} || failed=1
+            echo "::endgroup::"
+          done
+          exit ${failed:-0}
+
+  nats:
+    # the NATS transport against every supported nats-server line (oldest supported → latest)
+    name: NATS ${{ matrix.nats }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        nats: ['2.11', '2.12', '2.14', '2.15']
+    env:
+      HOBBYO_NATS_IMAGE: nats:${{ matrix.nats }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet test tests/Hobbyo.Messenger.Nats.Tests -c Release
+
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Pack
+        run: dotnet pack Hobbyo.Messenger.slnx -c Release -o artifacts/packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: artifacts/packages
+          if-no-files-found: error

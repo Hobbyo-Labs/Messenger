@@ -44,7 +44,7 @@ builder.Services
 public record CreatePost([Generated] Guid PostId, Guid AuthorId, string Title) : ICommand;
 public record PostCreated(Guid PostId, string Title) : IEvent;
 
-public sealed class Post : Entity   // your base class that records domain events (IHasDomainEvents)
+public sealed class Post : Entity   // your entity base class
 {
     // static Handle = creates the aggregate; the bus stores it (DbContext.Add)
     public static Post Handle(CreatePost c) { /* validate, record PostCreated */ }
@@ -76,16 +76,6 @@ await bus.InvokeAsync(new CreatePost(Guid.Empty, userId, "Hello"));   // PostId 
 | `ScheduleAsync(msg, at, key)` / `CancelScheduledAsync(key)` | async, delayed; same key = upsert | like Send | no |
 
 Send/Publish/Schedule always go through the outbox and leave only after the root execution succeeds; on failure everything staged is discarded. The local transport therefore already behaves like a broker will.
-
-**Use cases vs. sagas.**
-
-| | `UseCase<TIn>` / `UseCase<TIn, TOut>` | `Saga` |
-|---|---|---|
-| Steps | `context.InvokeAsync(cmd)` | records `Send`/`Publish`/`Schedule` on the saga (like an aggregate records events); sent after commit |
-| Reactions | `On(TEvent, …)` listeners, inline, same instance | `Handle(TEvent, …)`, async |
-| State | instance fields | persisted — JSON table by default, or a mapped entity; optimistic concurrency; migration between stores (static `Start` returns the saga, `void Handle`, `MarkCompleted`, `NotFound`) |
-| Failure | rollback of everything | compensations, keyed timeouts |
-| Finding the instance | — (one call) | id member on the message, Axon-style associations (`AssociateWith` + `[AssociatedBy]`), or the causal `saga-stack` header for nested sagas |
 
 **Domain events — three tiers.** After every handler, events recorded by entities are (1) staged for async subscribers, (2) delivered inline to `[InTransaction]` handlers (consistent read models), (3) delivered inline to `On` listeners of running use cases. Inline tiers share the transaction.
 
@@ -169,6 +159,6 @@ dotnet test Hobbyo.Messenger.slnx -p:HobbyoMessengerSourceGenerator=false   # th
 - ✅ Message versioning: typed + JSON upcasters (chain validated at startup), saga state versions, required identities, pluggable serialization formats per content type
 - ✅ Stable identities for messages, handlers and sagas (attributes or namespace conventions), renames (`o.Identities.Renamed`) incl. NATS consumer takeover, identity snapshot tests
 - ✅ Source generator (types + typed handler calls, IDE diagnostics; on by default, reflection fallback) and Native AOT
-- 📋 Migration of the hobbyo backend, HTTP endpoints
+- 📋 HTTP endpoints
 
 See [docs/design.md](docs/design.md) for the full design.

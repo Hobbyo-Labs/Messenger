@@ -6,5 +6,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- only the packages under src/ are packable (src/Directory.Build.props) -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 </Project>

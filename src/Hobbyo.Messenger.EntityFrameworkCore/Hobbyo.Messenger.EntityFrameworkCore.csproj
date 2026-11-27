@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Entity Framework Core integration for Hobbyo.Messenger: transactions, entity access, domain events from the ChangeTracker, saga stores and durable messaging (transactional outbox, inbox, scheduler, dead letters).</Description>
+    <PackageTags>$(PackageTags);entity-framework-core;efcore;outbox;inbox;saga</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Hobbyo.Messenger.Cqrs/Hobbyo.Messenger.Cqrs.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

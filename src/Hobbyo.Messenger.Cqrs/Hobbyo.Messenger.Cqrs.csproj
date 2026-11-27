@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>CQRS layer for Hobbyo.Messenger: aggregate handlers, entity loading, domain events, use cases in one transaction, sagas with compensations and timeouts.</Description>
+    <PackageTags>$(PackageTags);cqrs;ddd;saga;aggregate;domain-events</PackageTags>
     <!-- trim/AOT analyzers on every build (warnings are errors) -->
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

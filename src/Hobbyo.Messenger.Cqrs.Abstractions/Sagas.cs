@@ -85,6 +85,7 @@ public abstract class Saga
     /// <paramref name="key"/> equals <paramref name="value"/> are delivered to this saga. Stored in the same unit of work as the saga.
     /// </summary>
     /// <param name="key">Name of the message member, typically <c>nameof(PaymentSettled.PaymentReference)</c>.</param>
+    /// <param name="value">The value the message member has to equal.</param>
     protected void AssociateWith(string key, object value)
     {
         var association = SagaAssociation.Create(key, value);

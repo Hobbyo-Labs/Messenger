@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>NATS JetStream transport for Hobbyo.Messenger: streams per module, a durable consumer per handler, ack after commit, deduplication.</Description>
+    <PackageTags>$(PackageTags);nats;jetstream;transport</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Hobbyo.Messenger/Hobbyo.Messenger.csproj" />
     <PackageReference Include="NATS.Net" />

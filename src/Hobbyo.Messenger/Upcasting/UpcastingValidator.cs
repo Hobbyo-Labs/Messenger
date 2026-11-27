@@ -10,7 +10,7 @@ namespace Hobbyo.Messenger.Upcasting;
 /// <item>MSG009 — invalid upcasters, JSON upcasters for a message written in a non-JSON format, and for every message with more than one version (or any upcaster) a complete chain from the lowest
 /// known version to the latest CLR type: one step per version, no gaps, no duplicates;</item>
 /// <item>MSG010 — handled messages routed to a non-local transport need a stable identity (<see cref="MessageIdentityAttribute"/> or a convention)
-/// (unless <see cref="SerializationOptions.RequireStableIdentity"/> is off).</item>
+/// (unless <see cref="Serialization.SerializationOptions.RequireStableIdentity"/> is off).</item>
 /// </list>
 /// </summary>
 public sealed class UpcastingValidator(
